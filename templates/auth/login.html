@@ -1,0 +1,31 @@
+{% load static %}
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Connexion - Clinique</title>
+  <link rel="stylesheet" href="{% static 'css/clinic.css' %}">
+  <style>
+    body { min-height: 100vh; display: grid; place-items: center; background: radial-gradient(circle at 20% 10%, #dbeafe, transparent 34%), #f6f8fb; }
+    .login { width: min(420px, calc(100% - 32px)); background: white; border: 1px solid #dbe3ef; border-radius: 8px; padding: 30px; box-shadow: 0 24px 70px rgba(15,23,42,.16); }
+    .login h1 { margin: 0 0 8px; font-size: 28px; }
+    .login p { margin: 0 0 22px; color: #65758b; }
+    .login .row { margin-bottom: 14px; }
+    .btn { width: 100%; }
+  </style>
+</head>
+<body>
+  <main class="login">
+    <h1>Connexion clinique</h1>
+    <p>Acces securise aux interfaces par role.</p>
+    {% if messages %}<div class="messages">{% for message in messages %}<div class="message">{{ message }}</div>{% endfor %}</div>{% endif %}
+    <form method="post">
+      {% csrf_token %}
+      <div class="row"><label>Email</label><input name="email" type="email" required autofocus></div>
+      <div class="row"><label>Mot de passe</label><input name="password" type="password" required></div>
+      <button class="btn" type="submit">Se connecter</button>
+    </form>
+  </main>
+</body>
+</html>

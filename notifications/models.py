@@ -1,0 +1,1 @@
+# Aucun modele: le journal des notifications a ete supprime.

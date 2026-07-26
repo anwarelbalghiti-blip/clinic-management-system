@@ -1,0 +1,36 @@
+{% extends base_template %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+  <h1 class="page-title">{{ title }}</h1>
+  <p class="subtitle">Interface separee avec liste, recherche, creation, modification et suppression.</p>
+  <section class="panel">
+    <div class="panel-head">
+      <form method="get" class="actions">
+        <input class="search" name="q" value="{{ q }}" placeholder="Rechercher...">
+        <button class="btn secondary" type="submit">Filtrer</button>
+      </form>
+      <a class="btn" href="{% url create_url %}">Nouveau</a>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          {% for col in columns %}<th>{{ col }}</th>{% endfor %}
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            {% for cell in row.cells %}<td>{{ cell }}</td>{% endfor %}
+            <td class="actions">
+              <a class="btn secondary" href="{% url edit_url row.object.pk %}">Modifier</a>
+              <a class="btn danger" href="{% url delete_url row.object.pk %}">Supprimer</a>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="8">Aucune donnee.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+{% endblock %}

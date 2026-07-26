@@ -1,0 +1,12 @@
+﻿{% extends "reception_app/base.html" %}
+{% block title %}Accueil reception{% endblock %}
+{% block content %}
+  <h1 class="page-title">Accueil reception</h1>
+  <p class="subtitle">Gestion des patients et des rendez-vous, conforme au cahier des charges.</p>
+  <section class="grid">
+    <article class="card"><div>Patients</div><div class="metric">{{ patients_count }}</div></article>
+    <article class="card"><div>Rendez-vous</div><div class="metric">{{ rendezvous_count }}</div></article>
+    <article class="card"><div>Planifies</div><div class="metric">{{ rdv_planifies }}</div></article>
+    <article class="card"><div>Confirmes</div><div class="metric">{{ rdv_confirmes }}</div></article>
+  </section>
+{% endblock %}
