@@ -4,7 +4,6 @@ import {
   CalendarDays,
   ClipboardList,
   LayoutDashboard,
-  LogOut,
   Stethoscope,
   UserRound,
   UsersRound,
@@ -21,7 +20,7 @@ const icons = {
   Assistant: Bot,
 };
 
-function Sidebar({ account, activePage, setActivePage, onLogout }) {
+function Sidebar({ account, activePage, setActivePage }) {
   return (
     <aside className="sidebar">
       <div className="sidebar-brand">
@@ -48,11 +47,6 @@ function Sidebar({ account, activePage, setActivePage, onLogout }) {
           );
         })}
       </nav>
-
-      <button type="button" className="logout-button" onClick={onLogout}>
-        <LogOut size={18} />
-        <span>Deconnexion</span>
-      </button>
     </aside>
   );
 }

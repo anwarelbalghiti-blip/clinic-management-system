@@ -1,21 +1,182 @@
-import { Bell, ShieldCheck, Sparkles } from "lucide-react";
+﻿import { Bell, CalendarClock, ChevronDown, LogOut, Mail, ShieldCheck, UserRound, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { api } from "../api/client";
 
-function Topbar({ account }) {
+const roleLabels = {
+  admin: "Administrateur",
+  reception: "Receptionniste",
+  medecin: "Medecin",
+};
+
+function formatDate(value) {
+  if (!value) return "Date non renseignee";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return new Intl.DateTimeFormat("fr-FR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(parsed);
+}
+
+function notificationTitle(rdv) {
+  const patient = rdv.patient_nom || "Patient";
+  const medecin = rdv.medecin_nom || "Medecin";
+  return `${patient} avec ${medecin}`;
+}
+
+function Topbar({ account, setActivePage, onLogout }) {
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [rendezvous, setRendezvous] = useState([]);
+  const [seenIds, setSeenIds] = useState([]);
+
+  const displayName = account.name || account.title || "Utilisateur";
+  const initial = displayName.slice(0, 1).toUpperCase();
+  const roleLabel = roleLabels[account.role] || account.role || "Compte";
+  const storageKey = `clinique_seen_rdv_${account?.id || account?.email || "guest"}`;
+  const medecinId = account?.role === "medecin" ? account.medecin_id : null;
+
+  useEffect(() => {
+    try {
+      setSeenIds(JSON.parse(localStorage.getItem(storageKey) || "[]"));
+    } catch {
+      setSeenIds([]);
+    }
+  }, [storageKey]);
+
+  async function loadNotifications() {
+    if (!account) return;
+    try {
+      const rows = await api.rendezvous.list(medecinId);
+      const sortedRows = Array.isArray(rows)
+        ? [...rows].sort((a, b) => new Date(b.date_heure) - new Date(a.date_heure)).slice(0, 8)
+        : [];
+      setRendezvous(sortedRows);
+    } catch (error) {
+      console.warn("[TOPBAR NOTIFICATIONS]", error.message);
+      setRendezvous([]);
+    }
+  }
+
+  useEffect(() => {
+    loadNotifications();
+    const timer = window.setInterval(loadNotifications, 30000);
+    return () => window.clearInterval(timer);
+  }, [account?.id, account?.email, medecinId]);
+
+  const unreadCount = useMemo(
+    () => rendezvous.filter((rdv) => !seenIds.includes(rdv.id)).length,
+    [rendezvous, seenIds]
+  );
+
+  function toggleNotifications() {
+    const nextOpen = !notificationsOpen;
+    setNotificationsOpen(nextOpen);
+    setProfileOpen(false);
+    if (nextOpen) {
+      const nextSeen = Array.from(new Set([...seenIds, ...rendezvous.map((rdv) => rdv.id)]));
+      setSeenIds(nextSeen);
+      localStorage.setItem(storageKey, JSON.stringify(nextSeen));
+    }
+  }
+
+  function openTargetRendezVous() {
+    setNotificationsOpen(false);
+    setActivePage?.(account?.role === "medecin" ? "Planning" : "Rendez-vous");
+  }
+
   return (
-    <header className="topbar">
-      <div className="topbar-status">
-        <Sparkles size={16} />
-        <span>Application clinique</span>
+    <header className="topbar topbar-simple">
+      <div className="notification-wrap">
+        <button
+          type="button"
+          className="topbar-icon notification-button"
+          onClick={toggleNotifications}
+          aria-label="Notifications rendez-vous"
+          title="Notifications"
+        >
+          <Bell size={18} />
+          {unreadCount > 0 && <span className="notification-badge">{unreadCount}</span>}
+        </button>
+
+        {notificationsOpen && (
+          <section className="notification-panel">
+            <div className="notification-panel-head">
+              <div>
+                <strong>Notifications</strong>
+                <small>{account.role === "medecin" ? "Votre planning" : "Rendez-vous ajoutes"}</small>
+              </div>
+              <button type="button" className="notification-close" onClick={() => setNotificationsOpen(false)} aria-label="Fermer">
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="notification-list">
+              {rendezvous.length === 0 ? (
+                <div className="notification-empty">Aucun rendez-vous recent.</div>
+              ) : (
+                rendezvous.map((rdv) => (
+                  <button type="button" className="notification-item" key={rdv.id} onClick={openTargetRendezVous}>
+                    <span className="notification-item-icon"><CalendarClock size={16} /></span>
+                    <span>
+                      <strong>{notificationTitle(rdv)}</strong>
+                      <small>{formatDate(rdv.date_heure)} - {rdv.motif || "Motif non renseigne"}</small>
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          </section>
+        )}
       </div>
-      <button type="button" className="topbar-icon" aria-label="Notifications">
-        <Bell size={18} />
-      </button>
-      <div className="profile-chip">
-        <span className="avatar">{account.name?.slice(0, 1) || account.title.slice(0, 1)}</span>
-        <div>
-          <strong>{account.name || account.title}</strong>
-          <small><ShieldCheck size={13} /> {account.email}</small>
-        </div>
+
+      <div className="profile-menu">
+        <button
+          type="button"
+          className="profile-chip profile-button"
+          onClick={() => {
+            setProfileOpen((value) => !value);
+            setNotificationsOpen(false);
+          }}
+          aria-haspopup="menu"
+          aria-expanded={profileOpen}
+        >
+          <span className="avatar">{initial}</span>
+          <div>
+            <strong>{displayName}</strong>
+            <small><ShieldCheck size={13} /> {roleLabel}</small>
+          </div>
+          <ChevronDown size={16} className={profileOpen ? "chevron-open" : ""} />
+        </button>
+
+        {profileOpen && (
+          <section className="profile-panel" role="menu">
+            <div className="profile-panel-head">
+              <span className="avatar avatar-large">{initial}</span>
+              <div>
+                <strong>{displayName}</strong>
+                <small>{roleLabel}</small>
+              </div>
+            </div>
+
+            <div className="profile-info">
+              <span><Mail size={15} /> Email</span>
+              <strong>{account.email || "Non renseigne"}</strong>
+            </div>
+
+            <div className="profile-info">
+              <span><UserRound size={15} /> Interface</span>
+              <strong>{account.title || roleLabel}</strong>
+            </div>
+
+            <button type="button" className="danger-button profile-logout" onClick={onLogout}>
+              <LogOut size={17} /> Deconnexion
+            </button>
+          </section>
+        )}
       </div>
     </header>
   );

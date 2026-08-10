@@ -32,12 +32,13 @@ def parse_datetime_param(value):
 
 def safe_send_rdv_created_notifications(rendezvous, user=None):
     try:
-        from notifications.services import send_rdv_created_notifications
+        from notifications.services import print_notification_results, send_rdv_created_notifications
 
-        send_rdv_created_notifications(rendezvous, user=user)
-    except Exception:
+        results = send_rdv_created_notifications(rendezvous, user=user)
+        print_notification_results(results)
+    except Exception as exc:
         # La creation du rendez-vous ne doit pas echouer si l'envoi mail est indisponible.
-        pass
+        print(f"[NOTIFICATION] ERROR | exception={exc}")
 
 
 @api_view(["GET", "POST", "PUT", "DELETE"])

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+﻿import { useEffect, useMemo, useState } from "react";
 import { ArrowUpDown, ChevronLeft, ChevronRight, Pencil, Search, Trash2 } from "lucide-react";
 
 function DataTable({ columns, rows, onEdit, onDelete, canEdit = true, canDelete = true }) {
@@ -6,7 +6,7 @@ function DataTable({ columns, rows, onEdit, onDelete, canEdit = true, canDelete 
   const [sortKey, setSortKey] = useState(columns[0]?.key || "id");
   const [sortDirection, setSortDirection] = useState("asc");
   const [page, setPage] = useState(1);
-  const pageSize = 7;
+  const pageSize = 8;
 
   const filteredRows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -126,3 +126,4 @@ function DataTable({ columns, rows, onEdit, onDelete, canEdit = true, canDelete 
 }
 
 export default DataTable;
+

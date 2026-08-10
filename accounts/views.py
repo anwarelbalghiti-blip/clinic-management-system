@@ -17,9 +17,9 @@ def read_json(request):
 
 def menu_for_role(role):
     if role == ProfilUtilisateur.ROLE_ADMIN:
-        return ["Dashboard", "Patients", "Medecins", "Salles", "Rendez-vous", "Consultations", "Assistant"]
+        return ["Dashboard", "Patients", "Medecins", "Salles", "Rendez-vous", "Consultations", "Location bureaux", "Assistant"]
     if role == ProfilUtilisateur.ROLE_MEDECIN:
-        return ["Dashboard", "Planning", "Patients", "Consultations", "Assistant"]
+        return ["Dashboard", "Planning", "Patients", "Consultations", "Location bureaux", "Assistant"]
     return ["Dashboard", "Patients", "Rendez-vous", "Assistant"]
 
 

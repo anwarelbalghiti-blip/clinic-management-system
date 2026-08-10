@@ -1,4 +1,4 @@
-const API_URL = "http://127.0.0.1:8000/api";
+﻿const API_URL = "http://127.0.0.1:8000/api";
 
 function cleanHtmlError(text) {
   if (!text) return "Erreur inconnue.";
@@ -42,7 +42,7 @@ async function request(path, options = {}) {
 
   if (!response.ok) {
     if (payload && typeof payload === "object") {
-      throw new Error(payload.error || payload.detail || `Erreur HTTP ${response.status}`);
+      throw new Error(payload.error || payload.detail || payload.reply || `Erreur HTTP ${response.status}`);
     }
     throw new Error(cleanHtmlError(payload) || `Erreur HTTP ${response.status}`);
   }
@@ -87,6 +87,32 @@ export const api = {
     create: (data) => request("/consultations/", { method: "POST", body: JSON.stringify(data) }),
     update: (id, data) => request(`/consultations/${id}/`, { method: "PUT", body: JSON.stringify(data) }),
     remove: (id) => request(`/consultations/${id}/`, { method: "DELETE" }),
+  },
+  locationBureaux: {
+    dashboard: (accountId) => request(`/location-bureaux/dashboard/?account_id=${accountId}`),
+    bureaux: {
+      list: (accountId) => request(`/location-bureaux/bureaux/?account_id=${accountId}`),
+      disponibles: (params) => request(`/location-bureaux/bureaux-disponibles/${queryString(params)}`),
+      create: (data) => request("/location-bureaux/bureaux/", { method: "POST", body: JSON.stringify(data) }),
+      update: (id, data) => request(`/location-bureaux/bureaux/${id}/`, { method: "PUT", body: JSON.stringify(data) }),
+      remove: (id, accountId) => request(`/location-bureaux/bureaux/${id}/`, { method: "DELETE", body: JSON.stringify({ account_id: accountId }) }),
+    },
+    locations: {
+      list: (accountId) => request(`/location-bureaux/locations/?account_id=${accountId}`),
+      create: (data) => request("/location-bureaux/locations/", { method: "POST", body: JSON.stringify(data) }),
+      update: (id, data) => request(`/location-bureaux/locations/${id}/`, { method: "PUT", body: JSON.stringify(data) }),
+      remove: (id, accountId) => request(`/location-bureaux/locations/${id}/`, { method: "DELETE", body: JSON.stringify({ account_id: accountId }) }),
+      pdfUrl: (id, accountId) => `${API_URL}/location-bureaux/locations/${id}/pdf/?account_id=${accountId}`,
+    },
+    paiements: {
+      list: (accountId) => request(`/location-bureaux/paiements/?account_id=${accountId}`),
+      create: (data) => request("/location-bureaux/paiements/", { method: "POST", body: JSON.stringify(data) }),
+      update: (id, data) => request(`/location-bureaux/paiements/${id}/`, { method: "PUT", body: JSON.stringify(data) }),
+      remove: (id, accountId) => request(`/location-bureaux/paiements/${id}/`, { method: "DELETE", body: JSON.stringify({ account_id: accountId }) }),
+    },
+  },
+  chatbot: {
+    send: (data) => request("/chatbot/", { method: "POST", body: JSON.stringify(data) }),
   },
 };
 

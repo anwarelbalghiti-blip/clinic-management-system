@@ -32,6 +32,7 @@ frontend/.env.*
 !frontend/.env.example
 
 # Backups locaux generes pendant le developpement
+_backup*/
 _backup_*/
 outputs/
 

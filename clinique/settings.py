@@ -28,7 +28,10 @@ INSTALLED_APPS = [
     "rendezvous",
     "consultations",
     "salles",
-]
+    "notifications.apps.NotificationsConfig",
+    "chatbot",
+    "location_bureaux",
+    ]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -103,9 +106,8 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 
-
 # Notifications rendez-vous via SendGrid.
-# Par defaut: dry-run active => le mail est journalise sans envoi reel.
+# Par defaut: dry-run active => les mails ne sont pas envoyes reellement.
 SENDGRID_API_KEY = os.getenv("SENDGRID_API_KEY", "")
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "no-reply@clinique.local")
 NOTIFICATIONS_DRY_RUN = os.getenv("NOTIFICATIONS_DRY_RUN", "1") == "1"

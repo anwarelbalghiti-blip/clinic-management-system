@@ -19,6 +19,8 @@ def crud(prefix, module):
 
 
 urlpatterns = [
+    path("api/chatbot/", include("chatbot.urls")),
+    path("api/location-bureaux/", include("location_bureaux.urls")),
     path("api/accounts/", include("accounts.urls")),
     path("api/patients/", patients_api, name="api_patients"),
     path("api/patients/<int:pk>/", patients_api, name="api_patient_detail"),

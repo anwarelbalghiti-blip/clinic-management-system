@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+﻿import { useEffect, useMemo, useState } from "react";
 import { AlertCircle, CheckCircle2, Loader2, Plus, RefreshCw } from "lucide-react";
 import DataTable from "./DataTable";
 import ModalForm from "./ModalForm";
@@ -17,6 +17,7 @@ function CrudPage({
   onFormChange = null,
   formError = "",
   submitDisabled = false,
+  validateForm = null,
 }) {
   const [rows, setRows] = useState([]);
   const [form, setForm] = useState(emptyForm);
@@ -24,11 +25,15 @@ function CrudPage({
   const [modalOpen, setModalOpen] = useState(false);
   const [message, setMessage] = useState("");
   const [messageType, setMessageType] = useState("info");
+  const [localFormError, setLocalFormError] = useState("");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const visibleFields = useMemo(
-    () => fields.map((field) => ({ ...field, required: field.name === "password" ? !editingId : field.required })),
+    () => fields.map((field) => ({
+      ...field,
+      required: ["password", "password_confirm"].includes(field.name) ? !editingId : field.required,
+    })),
     [fields, editingId]
   );
 
@@ -52,14 +57,16 @@ function CrudPage({
   function openCreate() {
     setEditingId(null);
     setForm(emptyForm);
+    setLocalFormError("");
     onFormChange?.(emptyForm, null);
     setModalOpen(true);
   }
 
   function openEdit(row) {
-    const nextForm = { ...emptyForm, ...row, password: "" };
+    const nextForm = { ...emptyForm, ...row, password: "", password_confirm: "" };
     setEditingId(row.id);
     setForm(nextForm);
+    setLocalFormError("");
     onFormChange?.(nextForm, row.id);
     setModalOpen(true);
   }
@@ -67,18 +74,27 @@ function CrudPage({
   function closeModal() {
     setEditingId(null);
     setForm(emptyForm);
+    setLocalFormError("");
     setModalOpen(false);
   }
 
   function updateField(name, value) {
     const nextForm = { ...form, [name]: value };
     setForm(nextForm);
+    setLocalFormError("");
     onFormChange?.(nextForm, editingId);
   }
 
   async function submitForm(event) {
     event.preventDefault();
     if (submitDisabled) return;
+
+    const validationError = validateForm?.(form, editingId) || "";
+    if (validationError) {
+      setLocalFormError(validationError);
+      return;
+    }
+
     setSaving(true);
     try {
       if (editingId) {
@@ -92,6 +108,7 @@ function CrudPage({
       await loadRows();
     } catch (error) {
       showMessage(error.message, "error");
+      setLocalFormError(error.message);
     } finally {
       setSaving(false);
     }
@@ -146,7 +163,7 @@ function CrudPage({
         title={editingId ? `Modifier ${title}` : `Ajouter ${title}`}
         fields={visibleFields}
         form={form}
-        formError={formError}
+        formError={localFormError || formError}
         onChange={updateField}
         onSubmit={submitForm}
         onClose={closeModal}

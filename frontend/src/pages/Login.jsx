@@ -1,10 +1,11 @@
-import { useState } from "react";
-import { ArrowRight, LockKeyhole, Mail, ShieldCheck } from "lucide-react";
+﻿import { useState } from "react";
+import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail } from "lucide-react";
 import { api } from "../api/client";
 
 function Login({ onLogin }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -24,10 +25,8 @@ function Login({ onLogin }) {
 
   return (
     <main className="login-screen secure-login-screen">
-      <section className="login-card secure-login-card">
-        <div className="brand-mark">CP</div>
-        <div className="secure-login-heading">
-          <span><ShieldCheck size={16} /> Acces securise</span>
+      <section className="login-card secure-login-card login-card-centered">
+        <div className="secure-login-heading login-heading-centered">
           <h2>Connexion</h2>
           <p>Connectez-vous avec votre compte clinique.</p>
         </div>
@@ -50,17 +49,26 @@ function Login({ onLogin }) {
           </div>
 
           <label htmlFor="login-password">Mot de passe</label>
-          <div className="input-icon">
+          <div className="input-icon login-password-field">
             <LockKeyhole size={18} />
             <input
               id="login-password"
-              type="password"
+              type={showPassword ? "text" : "password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete="current-password"
               placeholder="Votre mot de passe"
               required
             />
+            <button
+              type="button"
+              className="login-password-toggle"
+              onClick={() => setShowPassword((value) => !value)}
+              aria-label={showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"}
+              title={showPassword ? "Masquer" : "Afficher"}
+            >
+              {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+            </button>
           </div>
 
           <button type="submit" disabled={loading || !email.trim() || !password}>

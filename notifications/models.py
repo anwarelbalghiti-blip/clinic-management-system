@@ -1,1 +1,2 @@
-# Aucun modele: le journal des notifications a ete supprime.
+# Aucun modele pour l'instant.
+# Les notifications de rendez-vous sont envoyees directement par services.py.

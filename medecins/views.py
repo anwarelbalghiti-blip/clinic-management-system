@@ -1,4 +1,4 @@
-import json
+﻿import json
 from json import JSONDecodeError
 
 from django.db import IntegrityError, transaction
@@ -47,6 +47,14 @@ def save_medecin(medecin, data):
     missing = [field for field in required if not data.get(field)]
     if missing:
         return JsonResponse({"error": f"Champs obligatoires manquants: {', '.join(missing)}"}, status=400)
+
+    password = data.get("password") or ""
+    password_confirm = data.get("password_confirm") or ""
+    if password or password_confirm:
+        if len(password) < 8:
+            return JsonResponse({"error": "Le mot de passe doit contenir au moins 8 caracteres."}, status=400)
+        if password != password_confirm:
+            return JsonResponse({"error": "Les deux mots de passe ne correspondent pas."}, status=400)
 
     medecin.nom = normalize_text(data["nom"])
     medecin.prenom = normalize_text(data["prenom"])
