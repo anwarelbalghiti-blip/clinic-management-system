@@ -5,6 +5,7 @@ import {
   ClipboardList,
   LayoutDashboard,
   Stethoscope,
+  UserCog,
   UserRound,
   UsersRound,
 } from "lucide-react";
@@ -13,6 +14,7 @@ const icons = {
   Dashboard: LayoutDashboard,
   Patients: UsersRound,
   Medecins: Stethoscope,
+  Receptionnistes: UserCog,
   "Rendez-vous": CalendarDays,
   Salles: Building2,
   Planning: CalendarDays,

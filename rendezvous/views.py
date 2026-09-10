@@ -159,3 +159,33 @@ def rendezvous_verifier_api(request):
         return Response({"available": False, "error": "Aucune salle disponible pour ce creneau."})
 
     return Response({"available": True, "error": "", "salles_count": salles.count()})
+
+
+@api_view(["POST"])
+def rendezvous_action_api(request, pk, action):
+    try:
+        rdv = RendezVous.objects.select_related("patient", "medecin", "salle").get(pk=pk)
+    except RendezVous.DoesNotExist:
+        return Response({"error": "Rendez-vous introuvable."}, status=status.HTTP_404_NOT_FOUND)
+
+    if action == "confirmer":
+        if rdv.statut != RendezVous.STATUT_PLANIFIE:
+            return Response({"error": "Seul un rendez-vous planifie peut etre confirme."}, status=status.HTTP_400_BAD_REQUEST)
+        rdv.statut = RendezVous.STATUT_CONFIRME
+    elif action == "patient-arrive":
+        if rdv.statut not in [RendezVous.STATUT_PLANIFIE, RendezVous.STATUT_CONFIRME]:
+            return Response({"error": "L'arrivee patient est possible uniquement pour un rendez-vous planifie ou confirme."}, status=status.HTTP_400_BAD_REQUEST)
+        rdv.statut = RendezVous.STATUT_PATIENT_ARRIVE
+    elif action == "annuler":
+        if rdv.statut in [RendezVous.STATUT_TERMINE, RendezVous.STATUT_EN_CONSULTATION]:
+            return Response({"error": "Impossible d'annuler un rendez-vous deja en consultation ou termine."}, status=status.HTTP_400_BAD_REQUEST)
+        rdv.statut = RendezVous.STATUT_ANNULE
+    elif action == "absent":
+        if rdv.statut not in [RendezVous.STATUT_PLANIFIE, RendezVous.STATUT_CONFIRME, RendezVous.STATUT_PATIENT_ARRIVE]:
+            return Response({"error": "Impossible de marquer ce rendez-vous comme absent."}, status=status.HTTP_400_BAD_REQUEST)
+        rdv.statut = RendezVous.STATUT_ABSENT
+    else:
+        return Response({"error": "Action rendez-vous inconnue."}, status=status.HTTP_404_NOT_FOUND)
+
+    rdv.save(update_fields=["statut", "date_modification"])
+    return Response(RendezVousSerializer(rdv).data)

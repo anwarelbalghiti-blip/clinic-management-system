@@ -5,6 +5,8 @@ class RendezVous(models.Model):
     STATUT_PLANIFIE = "planifie"
     STATUT_CONFIRME = "confirme"
     STATUT_ANNULE = "annule"
+    STATUT_PATIENT_ARRIVE = "patient_arrive"
+    STATUT_EN_CONSULTATION = "en_consultation"
     STATUT_TERMINE = "termine"
     STATUT_ABSENT = "absent"
 
@@ -12,6 +14,8 @@ class RendezVous(models.Model):
         (STATUT_PLANIFIE, "Planifie"),
         (STATUT_CONFIRME, "Confirme"),
         (STATUT_ANNULE, "Annule"),
+        (STATUT_PATIENT_ARRIVE, "Patient arrive"),
+        (STATUT_EN_CONSULTATION, "En consultation"),
         (STATUT_TERMINE, "Termine"),
         (STATUT_ABSENT, "Patient absent"),
     ]

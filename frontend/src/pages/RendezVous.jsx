@@ -1,170 +1,33 @@
-import { useEffect, useState } from "react";
-import CrudPage from "../components/CrudPage";
+import { useEffect, useMemo, useState } from "react";
+import { AlertCircle, CalendarCheck, CheckCircle2, Clock, Loader2, Play, RefreshCw, UserCheck, UserX, XCircle } from "lucide-react";
+import ModalForm from "../components/ModalForm";
 import { api } from "../api/client";
 
-const baseEmptyForm = {
-  patient: "",
-  medecin: "",
-  salle: "",
-  type_salle_requis: "consultation",
-  date_heure: "",
-  duree_minutes: "30",
-  motif: "",
-  statut: "planifie",
-  notes: "",
-};
+const baseEmptyForm = { patient: "", medecin: "", salle: "", type_salle_requis: "consultation", date_heure: "", duree_minutes: "30", motif: "", statut: "planifie", notes: "" };
+const statusLabels = { actifs: "Actifs", tous: "Tous", planifie: "Planifie", confirme: "Confirme", patient_arrive: "Patient arrive", en_consultation: "En consultation", termine: "Termine", annule: "Annule", absent: "Absent" };
+const typeOptions = [{ value: "consultation", label: "Salle de consultation" }, { value: "urgence", label: "Salle d'urgence" }, { value: "imagerie", label: "Salle d'imagerie" }, { value: "bloc_operatoire", label: "Bloc operatoire" }, { value: "soins", label: "Salle de soins" }];
+function formatDate(value) { return value ? new Date(value).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) : "-"; }
 
-function RendezVous({ account, title = "Rendez-vous", canCreate = true, canEdit = true, canDelete = true }) {
-  const [patients, setPatients] = useState([]);
-  const [medecins, setMedecins] = useState([]);
-  const [salles, setSalles] = useState([]);
-  const [availableSalles, setAvailableSalles] = useState([]);
-  const [availabilityMessage, setAvailabilityMessage] = useState("");
-  const [hasConflict, setHasConflict] = useState(false);
+function RendezVous({ account, title = "Rendez-vous", canCreate = true, canEdit = true, setActivePage }) {
+  const [rows, setRows] = useState([]), [patients, setPatients] = useState([]), [medecins, setMedecins] = useState([]), [salles, setSalles] = useState([]), [availableSalles, setAvailableSalles] = useState([]);
+  const [form, setForm] = useState(baseEmptyForm), [editingId, setEditingId] = useState(null), [modalOpen, setModalOpen] = useState(false), [message, setMessage] = useState(""), [messageType, setMessageType] = useState("info"), [availabilityMessage, setAvailabilityMessage] = useState(""), [hasConflict, setHasConflict] = useState(false), [loading, setLoading] = useState(false), [saving, setSaving] = useState(false), [filter, setFilter] = useState("actifs");
   const medecinId = account?.role === "medecin" ? account.medecin_id : null;
   const emptyForm = medecinId ? { ...baseEmptyForm, medecin: String(medecinId) } : baseEmptyForm;
-
-  function filterConfiguredSalles(nextSalles, typeSalle) {
-    return nextSalles.filter((salle) => salle.etat === "disponible" && salle.type_salle === typeSalle);
-  }
-
-  async function loadBaseData() {
-    const [nextPatients, nextMedecins, nextSalles] = await Promise.all([
-      api.patients.list().catch(() => []),
-      api.medecins.list().catch(() => []),
-      api.salles.list().catch(() => []),
-    ]);
-    setPatients(nextPatients);
-    setMedecins(nextMedecins);
-    setSalles(nextSalles);
-    setAvailableSalles(filterConfiguredSalles(nextSalles, baseEmptyForm.type_salle_requis));
-  }
-
-  async function refreshAvailability(form, editingId) {
-    const typeSalle = form.type_salle_requis || "consultation";
-    const configuredSalles = filterConfiguredSalles(salles, typeSalle);
-
-    if (!form.date_heure) {
-      setAvailableSalles(configuredSalles);
-      setAvailabilityMessage(
-        configuredSalles.length
-          ? "Choisis une date et une heure pour verifier les disponibilites."
-          : "Aucune salle disponible configuree pour ce type. Ajoute une salle disponible dans le menu Salles."
-      );
-      setHasConflict(false);
-      return;
-    }
-
-    try {
-      const nextSalles = await api.salles.disponibles({
-        date_heure: form.date_heure,
-        duree_minutes: form.duree_minutes || 30,
-        type_salle_requis: typeSalle,
-        exclude_rdv_id: editingId,
-      });
-      setAvailableSalles(nextSalles);
-
-      if (nextSalles.length === 0) {
-        const message = configuredSalles.length
-          ? "Aucune salle disponible pour ce creneau."
-          : "Aucune salle disponible configuree pour ce type. Ajoute une salle disponible dans le menu Salles.";
-        setAvailabilityMessage(message);
-        setHasConflict(true);
-        return;
-      }
-
-      if (!form.patient || !form.medecin || !form.salle) {
-        setAvailabilityMessage("Salles disponibles trouvees. Choisis patient, medecin et salle pour terminer la verification.");
-        setHasConflict(false);
-        return;
-      }
-
-      const verification = await api.rendezvous.verify({
-        patient: form.patient,
-        medecin: form.medecin,
-        salle: form.salle,
-        date_heure: form.date_heure,
-        duree_minutes: form.duree_minutes || 30,
-        type_salle_requis: typeSalle,
-        exclude_rdv_id: editingId,
-      });
-
-      setAvailabilityMessage(verification.error || "");
-      setHasConflict(!verification.available);
-    } catch (error) {
-      setAvailabilityMessage(error.message);
-      setHasConflict(true);
-    }
-  }
-
-  useEffect(() => {
-    loadBaseData();
-  }, []);
-
-  const patientOptions = [{ value: "", label: "Choisir un patient" }].concat(
-    patients.map((patient) => ({ value: String(patient.id), label: `${patient.nom} ${patient.prenom}` }))
-  );
-
-  const availableMedecins = medecinId ? medecins.filter((medecin) => medecin.id === medecinId) : medecins;
-  const medecinOptions = [{ value: "", label: "Choisir un medecin" }].concat(
-    availableMedecins.map((medecin) => ({ value: String(medecin.id), label: `${medecin.nom} ${medecin.prenom} - ${medecin.specialite}` }))
-  );
-
-  const salleOptions = [{ value: "", label: availabilityMessage || "Choisir une salle disponible" }].concat(
-    availableSalles.map((salle) => ({ value: String(salle.id), label: `${salle.nom} - ${salle.type_salle_label || salle.type_salle}` }))
-  );
-
-  const fields = [
-    { name: "patient", label: "Patient", type: "select", required: true, options: patientOptions },
-    { name: "medecin", label: "Medecin", type: "select", required: true, options: medecinOptions },
-    { name: "type_salle_requis", label: "Type de salle requis", type: "select", required: true, options: [
-      { value: "consultation", label: "Salle de consultation" },
-      { value: "urgence", label: "Salle d'urgence" },
-      { value: "imagerie", label: "Salle d'imagerie" },
-      { value: "bloc_operatoire", label: "Bloc operatoire" },
-      { value: "soins", label: "Salle de soins" },
-    ] },
-    { name: "date_heure", label: "Date et heure", type: "datetime-local", required: true },
-    { name: "duree_minutes", label: "Duree minutes", type: "number", required: true },
-    { name: "salle", label: "Salle disponible", type: "select", required: true, options: salleOptions },
-    { name: "motif", label: "Motif", required: true },
-    { name: "statut", label: "Statut", type: "select", options: [
-      { value: "planifie", label: "Planifie" },
-      { value: "confirme", label: "Confirme" },
-      { value: "annule", label: "Annule" },
-      { value: "termine", label: "Termine" },
-      { value: "absent", label: "Absent" },
-    ] },
-    { name: "notes", label: "Notes", type: "textarea" },
-  ];
-
-  const columns = [
-    { key: "patient_nom", label: "Patient" },
-    { key: "medecin_nom", label: "Medecin" },
-    { key: "salle_nom", label: "Salle" },
-    { key: "type_salle_requis_label", label: "Type" },
-    { key: "date_heure", label: "Date/heure" },
-    { key: "motif", label: "Motif" },
-    { key: "statut", label: "Statut", type: "status" },
-  ];
-
-  return (
-    <CrudPage
-      title={title}
-      description={canCreate ? "Planification hospitaliere avec controle medecin, patient, salle et horaires." : "Planning personnel du medecin connecte."}
-      apiModule={api.rendezvous}
-      emptyForm={emptyForm}
-      fields={fields}
-      columns={columns}
-      canCreate={canCreate}
-      canEdit={canEdit}
-      canDelete={canDelete}
-      listParam={medecinId}
-      onFormChange={refreshAvailability}
-      formError={availabilityMessage}
-      submitDisabled={hasConflict}
-    />
-  );
+  function show(text, type = "info") { setMessage(text); setMessageType(type); }
+  function configured(list, type) { return list.filter((s) => s.etat === "disponible" && s.type_salle === type); }
+  async function loadAll() { setLoading(true); try { const [rdvs, pats, meds, rooms] = await Promise.all([api.rendezvous.list(medecinId), api.patients.list(), api.medecins.list(), api.salles.list()]); setRows(rdvs); setPatients(pats); setMedecins(meds); setSalles(rooms); setAvailableSalles(configured(rooms, "consultation")); setMessage(""); } catch (e) { show(e.message, "error"); } finally { setLoading(false); } }
+  async function refreshAvailability(nextForm, id = editingId) { const type = nextForm.type_salle_requis || "consultation"; if (!nextForm.date_heure) { setAvailableSalles(configured(salles, type)); setAvailabilityMessage("Choisis une date et une heure pour verifier les disponibilites."); setHasConflict(false); return; } try { const rooms = await api.salles.disponibles({ date_heure: nextForm.date_heure, duree_minutes: nextForm.duree_minutes || 30, type_salle_requis: type, exclude_rdv_id: id }); setAvailableSalles(rooms); if (!rooms.length) { setAvailabilityMessage("Aucune salle disponible pour ce creneau."); setHasConflict(true); return; } if (!nextForm.patient || !nextForm.medecin || !nextForm.salle) { setAvailabilityMessage("Disponibilites verifiees. Complete patient, medecin et salle."); setHasConflict(false); return; } const check = await api.rendezvous.verify({ patient: nextForm.patient, medecin: nextForm.medecin, salle: nextForm.salle, date_heure: nextForm.date_heure, duree_minutes: nextForm.duree_minutes || 30, type_salle_requis: type, exclude_rdv_id: id }); setAvailabilityMessage(check.error || "Creneau disponible."); setHasConflict(!check.available); } catch (e) { setAvailabilityMessage(e.message); setHasConflict(true); } }
+  function updateField(name, value) { const next = { ...form, [name]: value }; if (name === "type_salle_requis") next.salle = ""; setForm(next); refreshAvailability(next); }
+  function openCreate() { setEditingId(null); setForm(emptyForm); setModalOpen(true); refreshAvailability(emptyForm, null); }
+  function openEdit(rdv) { const next = { ...emptyForm, ...rdv, patient: String(rdv.patient), medecin: String(rdv.medecin), salle: String(rdv.salle || "") }; setEditingId(rdv.id); setForm(next); setModalOpen(true); refreshAvailability(next, rdv.id); }
+  async function submitForm(e) { e.preventDefault(); if (hasConflict || saving) return; setSaving(true); try { editingId ? await api.rendezvous.update(editingId, form) : await api.rendezvous.create(form); setModalOpen(false); show(editingId ? "Rendez-vous reprogramme." : "Rendez-vous planifie.", "success"); await loadAll(); } catch (err) { show(err.message, "error"); setAvailabilityMessage(err.message); } finally { setSaving(false); } }
+  async function runAction(rdv, action, success) { try { if (action === "reprogrammer") return openEdit(rdv); if (action === "demarrer-consultation") { await api.consultations.startFromRendezVous(rdv.id); show("Consultation demarree.", "success"); setActivePage?.("Consultations"); } else { await api.rendezvous.action(rdv.id, action); show(success, "success"); } await loadAll(); } catch (e) { show(e.message, "error"); } }
+  useEffect(() => { loadAll(); }, [account?.id, account?.role, account?.medecin_id]);
+  const patientOptions = [{ value: "", label: "Choisir un patient" }].concat(patients.map((p) => ({ value: String(p.id), label: `${p.nom} ${p.prenom}` })));
+  const medOptions = [{ value: "", label: "Choisir un medecin" }].concat((medecinId ? medecins.filter((m) => m.id === medecinId) : medecins).map((m) => ({ value: String(m.id), label: `${m.nom} ${m.prenom} - ${m.specialite}` })));
+  const salleOptions = [{ value: "", label: availabilityMessage || "Choisir une salle disponible" }].concat(availableSalles.map((s) => ({ value: String(s.id), label: `${s.nom} - ${s.type_salle_label || s.type_salle}` })));
+  const fields = [{ name: "patient", label: "Patient", type: "select", required: true, options: patientOptions }, { name: "medecin", label: "Medecin", type: "select", required: true, options: medOptions }, { name: "type_salle_requis", label: "Type de salle requis", type: "select", required: true, options: typeOptions }, { name: "date_heure", label: "Date et heure", type: "datetime-local", required: true }, { name: "duree_minutes", label: "Duree minutes", type: "number", required: true }, { name: "salle", label: "Salle disponible", type: "select", required: true, options: salleOptions }, { name: "motif", label: "Motif", required: true }, { name: "notes", label: "Notes", type: "textarea" }];
+  const visibleRows = useMemo(() => rows.filter((r) => filter === "tous" || (filter === "actifs" ? !["termine", "annule", "absent"].includes(r.statut) : r.statut === filter)), [rows, filter]);
+  return <main className="page page-enter workflow-page"><header className="page-header"><div><h1>{title}</h1><p>Workflow clinique: patient, medecin, disponibilites, salle, arrivee, consultation et cloture.</p></div><div className="header-actions"><button type="button" className="secondary-button" onClick={loadAll} disabled={loading}><RefreshCw size={17}/> Recharger</button>{canCreate && <button type="button" onClick={openCreate}><CalendarCheck size={18}/> Planifier</button>}</div></header>{message && <p className={`message message-${messageType}`}>{messageType === "error" ? <AlertCircle size={18}/> : <CheckCircle2 size={18}/>} {message}</p>}{loading && <p className="loading-line"><Loader2 size={18} className="spin"/> Chargement du planning...</p>}<section className="workflow-steps panel">{["Patient", "Medecin", "Disponibilites", "Creneau", "Salle", "Confirmation", "Arrivee", "Consultation", "Termine"].map((s, i) => <span key={s}>{i + 1}. {s}</span>)}</section><section className="workflow-filters">{["actifs", "planifie", "confirme", "patient_arrive", "en_consultation", "termine", "annule", "absent", "tous"].map((s) => <button key={s} type="button" className={filter === s ? "active" : "secondary-button"} onClick={() => setFilter(s)}>{statusLabels[s]}</button>)}</section><section className="workflow-list">{visibleRows.map((rdv) => <article className="workflow-card" key={rdv.id}><div><span className={`status status-${rdv.statut}`}>{rdv.statut_label || statusLabels[rdv.statut] || rdv.statut}</span><h3>{rdv.patient_nom}</h3><p>{rdv.motif}</p></div><div className="workflow-meta"><span><Clock size={16}/> {formatDate(rdv.date_heure)} - {rdv.duree_minutes} min</span><span>Medecin: {rdv.medecin_nom}</span><span>Salle: {rdv.salle_nom || "Non affectee"}</span></div><div className="workflow-actions">{rdv.statut === "planifie" && <button type="button" onClick={() => runAction(rdv, "confirmer", "Rendez-vous confirme.")}>Confirmer</button>}{["planifie", "confirme"].includes(rdv.statut) && canEdit && <button type="button" className="secondary-button" onClick={() => runAction(rdv, "reprogrammer")}>Reprogrammer</button>}{["planifie", "confirme"].includes(rdv.statut) && <button type="button" onClick={() => runAction(rdv, "patient-arrive", "Patient arrive.")}><UserCheck size={16}/> Patient arrive</button>}{["planifie", "confirme", "patient_arrive"].includes(rdv.statut) && <button type="button" className="danger-button" onClick={() => runAction(rdv, "absent", "Patient absent.")}><UserX size={16}/> Absent</button>}{rdv.statut === "patient_arrive" && account?.role !== "reception" && <button type="button" onClick={() => runAction(rdv, "demarrer-consultation")}><Play size={16}/> Demarrer consultation</button>}{!["termine", "annule", "en_consultation"].includes(rdv.statut) && <button type="button" className="danger-button" onClick={() => runAction(rdv, "annuler", "Rendez-vous annule.")}><XCircle size={16}/> Annuler</button>}</div></article>)}{!visibleRows.length && <article className="workflow-card empty-state">Aucun rendez-vous pour ce filtre.</article>}</section><ModalForm open={modalOpen} title={editingId ? "Reprogrammer le rendez-vous" : "Planifier un rendez-vous"} fields={fields} form={form} formError={availabilityMessage} onChange={updateField} onSubmit={submitForm} onClose={() => setModalOpen(false)} submitDisabled={hasConflict || saving} submitLabel={saving ? "Enregistrement..." : editingId ? "Reprogrammer" : "Confirmer le rendez-vous"}/></main>;
 }
-
 export default RendezVous;

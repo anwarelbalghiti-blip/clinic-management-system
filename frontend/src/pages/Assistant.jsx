@@ -4,26 +4,21 @@ import { Bot, Loader2, Send } from "lucide-react";
 import { api } from "../api/client";
 
 const QUICK_ACTIONS = {
-  admin: ["resume", "chercher patient", "chercher medecin", "planning aujourd'hui", "salles disponibles"],
-  reception: ["chercher patient", "planning aujourd'hui", "salles disponibles", "annuler rendez-vous"],
-  medecin: ["planning aujourd'hui", "chercher patient", "salles disponibles", "resume"],
+  admin: ["aide", "resume", "chercher patient", "chercher medecin", "planning aujourd'hui", "salles disponibles", "bureaux disponibles"],
+  reception: ["aide", "chercher patient", "planning aujourd'hui", "salles disponibles", "annuler rendez-vous"],
+  medecin: ["aide", "planning aujourd'hui", "chercher patient", "mon bureau", "resume"],
 };
 
 const HELP_TEXT = {
-  admin: "Assistant connecte a Django pour patients, medecins, planning, salles et resume d'activite.",
-  reception: "Assistant connecte a Django pour chercher les patients, verifier le planning et preparer les rendez-vous.",
-  medecin: "Assistant connecte a Django pour consulter votre planning et retrouver rapidement vos patients.",
+  admin: "Assistant connecte a Django: patients, medecins, rendez-vous, salles, bureaux et journal de tracabilite.",
+  reception: "Assistant reception: patients, rendez-vous, salles disponibles et annulation avec confirmation.",
+  medecin: "Assistant medecin: votre planning, vos patients accessibles et votre bureau loue.",
 };
 
 function Assistant({ account }) {
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
-  const [messages, setMessages] = useState([
-    {
-      from: "assistant",
-      text: HELP_TEXT[account.role] || "Assistant clinique connecte.",
-    },
-  ]);
+  const [messages, setMessages] = useState([{ from: "assistant", text: HELP_TEXT[account.role] || "Assistant clinique connecte." }]);
   const messagesRef = useRef(null);
 
   useEffect(() => {
@@ -34,28 +29,14 @@ function Assistant({ account }) {
   async function sendQuestion(customQuestion) {
     const text = (customQuestion || question).trim();
     if (!text || loading) return;
-
     setMessages((current) => [...current, { from: "user", text }]);
     setQuestion("");
     setLoading(true);
-
     try {
       const response = await api.chatbot.send({ message: text, account });
-      setMessages((current) => [
-        ...current,
-        {
-          from: "assistant",
-          text: response.reply || "Action terminee.",
-        },
-      ]);
+      setMessages((current) => [...current, { from: "assistant", text: response.reply || "Action terminee." }]);
     } catch (error) {
-      setMessages((current) => [
-        ...current,
-        {
-          from: "assistant",
-          text: error.message || "Erreur de connexion avec l'assistant.",
-        },
-      ]);
+      setMessages((current) => [...current, { from: "assistant", text: error.message || "Erreur de connexion avec l'assistant." }]);
     } finally {
       setLoading(false);
     }
@@ -76,16 +57,12 @@ function Assistant({ account }) {
           <p>{HELP_TEXT[account.role] || "Assistant connecte a l'API Django."}</p>
         </div>
       </header>
-
       <section className="panel assistant-panel">
         <div className="assistant-toolbar">
           {quickActions.map((action) => (
-            <button key={action} type="button" className="ghost-button" onClick={() => sendQuestion(action)} disabled={loading}>
-              {action}
-            </button>
+            <button key={action} type="button" className="ghost-button" onClick={() => sendQuestion(action)} disabled={loading}>{action}</button>
           ))}
         </div>
-
         <div className="assistant-conversation" ref={messagesRef}>
           {messages.map((item, index) => (
             <div className={`assistant-bubble assistant-bubble-${item.from}`} key={`${item.from}-${index}`}>
@@ -100,18 +77,9 @@ function Assistant({ account }) {
             </div>
           )}
         </div>
-
         <form className="assistant-form" onSubmit={handleSubmit}>
-          <textarea
-            value={question}
-            onChange={(event) => setQuestion(event.target.value)}
-            placeholder="Ex: chercher patient AB123, planning aujourd'hui, salles disponibles..."
-            disabled={loading}
-          />
-          <button type="submit" disabled={!question.trim() || loading}>
-            <Send size={18} />
-            Envoyer
-          </button>
+          <textarea value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Ex: chercher patient Ahmed, planning aujourd'hui, mon bureau, aide..." disabled={loading} />
+          <button type="submit" disabled={!question.trim() || loading}><Send size={18} /> Envoyer</button>
         </form>
       </section>
     </main>

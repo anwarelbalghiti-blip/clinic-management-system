@@ -2,10 +2,19 @@ import json
 from json import JSONDecodeError
 
 from django.contrib.auth import authenticate, get_user_model
+from django.db import IntegrityError, transaction
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
 from .models import ProfilUtilisateur
+
+
+def normalize_email(value):
+    return (value or "").strip().lower()
+
+
+def normalize_text(value):
+    return (value or "").strip()
 
 
 def read_json(request):
@@ -17,7 +26,7 @@ def read_json(request):
 
 def menu_for_role(role):
     if role == ProfilUtilisateur.ROLE_ADMIN:
-        return ["Dashboard", "Patients", "Medecins", "Salles", "Rendez-vous", "Consultations", "Location bureaux", "Assistant"]
+        return ["Dashboard", "Patients", "Medecins", "Receptionnistes", "Salles", "Rendez-vous", "Consultations", "Location bureaux", "Assistant"]
     if role == ProfilUtilisateur.ROLE_MEDECIN:
         return ["Dashboard", "Planning", "Patients", "Consultations", "Location bureaux", "Assistant"]
     return ["Dashboard", "Patients", "Rendez-vous", "Assistant"]
@@ -87,3 +96,128 @@ def login_api(request):
         "medecin_id": medecin_id,
         "menu": menu_for_role(role),
     })
+
+
+def serialize_receptionniste(profile):
+    user = profile.user
+    return {
+        "id": profile.id,
+        "user": user.id,
+        "nom": user.last_name,
+        "prenom": user.first_name,
+        "email": user.email or user.username,
+        "telephone": profile.telephone,
+        "adresse": profile.adresse,
+        "actif": profile.actif and user.is_active,
+        "has_login": True,
+    }
+
+
+def reception_duplicate_user(email, current_user_id=None):
+    User = get_user_model()
+    qs = User.objects.filter(email__iexact=email) | User.objects.filter(username__iexact=email)
+    if current_user_id:
+        qs = qs.exclude(pk=current_user_id)
+    return qs.first()
+
+
+def save_receptionniste(profile, data):
+    is_new = profile.pk is None
+    required = ["nom", "prenom", "email"]
+    if is_new:
+        required.append("password")
+
+    missing = [field for field in required if not data.get(field)]
+    if missing:
+        return JsonResponse({"error": f"Champs obligatoires manquants: {', '.join(missing)}"}, status=400)
+
+    email = normalize_email(data.get("email"))
+    nom = normalize_text(data.get("nom"))
+    prenom = normalize_text(data.get("prenom"))
+    telephone = normalize_text(data.get("telephone", ""))
+    adresse = data.get("adresse", "")
+    actif = bool(data.get("actif", True))
+    password = data.get("password") or ""
+    password_confirm = data.get("password_confirm") or ""
+
+    if password or password_confirm:
+        if len(password) < 8:
+            return JsonResponse({"error": "Le mot de passe doit contenir au moins 8 caracteres."}, status=400)
+        if password != password_confirm:
+            return JsonResponse({"error": "Les deux mots de passe ne correspondent pas."}, status=400)
+
+    if is_new and not password:
+        return JsonResponse({"error": "Le mot de passe est obligatoire pour creer le compte receptionniste."}, status=400)
+
+    current_user_id = profile.user_id if profile.pk else None
+    duplicate = reception_duplicate_user(email, current_user_id=current_user_id)
+    if duplicate:
+        return JsonResponse({"error": "Cet email est deja utilise par un autre compte."}, status=400)
+
+    User = get_user_model()
+    user = profile.user if profile.pk else User(username=email)
+    user.username = email
+    user.email = email
+    user.first_name = prenom
+    user.last_name = nom
+    user.is_active = actif
+    if password:
+        user.set_password(password)
+
+    try:
+        with transaction.atomic():
+            user.save()
+            profile.user = user
+            profile.role = ProfilUtilisateur.ROLE_RECEPTION
+            profile.telephone = telephone
+            profile.adresse = adresse
+            profile.actif = actif
+            profile.save()
+    except IntegrityError as exc:
+        return JsonResponse({"error": f"Impossible d'enregistrer le compte receptionniste: {exc}"}, status=400)
+
+    return JsonResponse(serialize_receptionniste(profile), status=201 if is_new else 200)
+
+
+@csrf_exempt
+def receptionnistes_api(request, pk=None):
+    if request.method == "GET":
+        profiles = ProfilUtilisateur.objects.select_related("user").filter(
+            role=ProfilUtilisateur.ROLE_RECEPTION
+        ).order_by("user__last_name", "user__first_name")
+        return JsonResponse([serialize_receptionniste(profile) for profile in profiles], safe=False)
+
+    if request.method == "POST":
+        data = read_json(request)
+        if data is None:
+            return JsonResponse({"error": "JSON invalide"}, status=400)
+        return save_receptionniste(ProfilUtilisateur(), data)
+
+    if request.method == "PUT" and pk:
+        data = read_json(request)
+        if data is None:
+            return JsonResponse({"error": "JSON invalide"}, status=400)
+        try:
+            profile = ProfilUtilisateur.objects.select_related("user").get(
+                pk=pk,
+                role=ProfilUtilisateur.ROLE_RECEPTION,
+            )
+        except ProfilUtilisateur.DoesNotExist:
+            return JsonResponse({"error": "Receptionniste introuvable"}, status=404)
+        return save_receptionniste(profile, data)
+
+    if request.method == "DELETE" and pk:
+        try:
+            profile = ProfilUtilisateur.objects.select_related("user").get(
+                pk=pk,
+                role=ProfilUtilisateur.ROLE_RECEPTION,
+            )
+        except ProfilUtilisateur.DoesNotExist:
+            return JsonResponse({"error": "Receptionniste introuvable"}, status=404)
+        profile.actif = False
+        profile.save(update_fields=["actif", "date_modification"])
+        profile.user.is_active = False
+        profile.user.save(update_fields=["is_active"])
+        return JsonResponse({"deleted": True})
+
+    return JsonResponse({"error": "Methode non autorisee"}, status=405)

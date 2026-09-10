@@ -1,4 +1,4 @@
-﻿import { Bell, CalendarClock, ChevronDown, LogOut, Mail, ShieldCheck, UserRound, X } from "lucide-react";
+import { Bell, CalendarClock, ChevronDown, LogOut, Mail, ShieldCheck, UserRound, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
 
@@ -93,7 +93,7 @@ function Topbar({ account, setActivePage, onLogout }) {
       <div className="notification-wrap">
         <button
           type="button"
-          className="topbar-icon notification-button"
+          className="topbar-icon notification-button notification-bell-right notif-hda-profil"
           onClick={toggleNotifications}
           aria-label="Notifications rendez-vous"
           title="Notifications"

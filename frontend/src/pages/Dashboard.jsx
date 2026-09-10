@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Bot, Building2, CalendarDays, ClipboardList, Play, Stethoscope, UserCog, UsersRound } from "lucide-react";
 import { api } from "../api/client";
 
 const dashboardConfig = {
@@ -19,6 +20,7 @@ const dashboardConfig = {
     actions: [
       { label: "Gerer les patients", target: "Patients" },
       { label: "Gerer les medecins", target: "Medecins" },
+      { label: "Gerer les receptionnistes", target: "Receptionnistes" },
       { label: "Superviser les rendez-vous", target: "Rendez-vous" },
       { label: "Voir les consultations", target: "Consultations" },
       { label: "Gerer les bureaux", target: "Location bureaux" },
@@ -60,6 +62,19 @@ const dashboardConfig = {
     ],
   },
 };
+
+const actionIcons = {
+  Patients: UsersRound,
+  Medecins: Stethoscope,
+  Receptionnistes: UserCog,
+  "Rendez-vous": CalendarDays,
+  Planning: CalendarDays,
+  Consultations: ClipboardList,
+  "Location bureaux": Building2,
+  Assistant: Bot,
+};
+
+const actionStyles = ["cyan", "violet", "amber", "emerald", "blue", "rose", "teal"];
 
 const emptyStats = {
   patients: "-",

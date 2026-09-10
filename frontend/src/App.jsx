@@ -12,6 +12,7 @@ import Login from "./pages/Login";
 import LocationBureaux from "./pages/LocationBureaux";
 import Medecins from "./pages/Medecins";
 import Patients from "./pages/Patients";
+import Receptionnistes from "./pages/Receptionnistes";
 import RendezVous from "./pages/RendezVous";
 import Salles from "./pages/Salles";
 
@@ -21,6 +22,7 @@ const pageRoutes = {
   Dashboard: "/dashboard",
   Patients: "/patients",
   Medecins: "/medecins",
+  Receptionnistes: "/receptionnistes",
   "Rendez-vous": "/rendez-vous",
   Salles: "/salles",
   Planning: "/planning",
@@ -160,6 +162,7 @@ function AppContent() {
               )}
             />
             <Route path="/medecins" element={<Medecins />} />
+            <Route path="/receptionnistes" element={<Receptionnistes />} />
             <Route path="/rendez-vous" element={<RendezVous account={account} />} />
             <Route path="/salles" element={<Salles />} />
             <Route path="/planning" element={<RendezVous account={account} title="Mon planning" canCreate={false} canEdit={false} canDelete={false} />} />

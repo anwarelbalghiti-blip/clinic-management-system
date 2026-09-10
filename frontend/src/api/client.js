@@ -1,4 +1,4 @@
-﻿const API_URL = "http://127.0.0.1:8000/api";
+const API_URL = "http://127.0.0.1:8000/api";
 
 function cleanHtmlError(text) {
   if (!text) return "Erreur inconnue.";
@@ -62,6 +62,12 @@ export const api = {
     update: (id, data) => request(`/patients/${id}/`, { method: "PUT", body: JSON.stringify(data) }),
     remove: (id) => request(`/patients/${id}/`, { method: "DELETE" }),
   },
+  receptionnistes: {
+    list: () => request("/accounts/receptionnistes/"),
+    create: (data) => request("/accounts/receptionnistes/", { method: "POST", body: JSON.stringify(data) }),
+    update: (id, data) => request(`/accounts/receptionnistes/${id}/`, { method: "PUT", body: JSON.stringify(data) }),
+    remove: (id) => request(`/accounts/receptionnistes/${id}/`, { method: "DELETE" }),
+  },
   medecins: {
     list: () => request("/medecins/"),
     create: (data) => request("/medecins/", { method: "POST", body: JSON.stringify(data) }),
@@ -81,10 +87,14 @@ export const api = {
     create: (data) => request("/rendezvous/", { method: "POST", body: JSON.stringify(data) }),
     update: (id, data) => request(`/rendezvous/${id}/`, { method: "PUT", body: JSON.stringify(data) }),
     remove: (id) => request(`/rendezvous/${id}/`, { method: "DELETE" }),
+    action: (id, action) => request(`/rendezvous/${id}/${action}/`, { method: "POST" }),
   },
   consultations: {
     list: (medecinId) => request(withMedecinFilter("/consultations/", medecinId)),
+    listByPatient: (patientId) => request(`/consultations/?patient_id=${patientId}`),
     create: (data) => request("/consultations/", { method: "POST", body: JSON.stringify(data) }),
+    startFromRendezVous: (rdvId) => request(`/consultations/from-rendezvous/${rdvId}/`, { method: "POST" }),
+    finish: (id, data) => request(`/consultations/${id}/terminer/`, { method: "POST", body: JSON.stringify(data) }),
     update: (id, data) => request(`/consultations/${id}/`, { method: "PUT", body: JSON.stringify(data) }),
     remove: (id) => request(`/consultations/${id}/`, { method: "DELETE" }),
   },

@@ -11,6 +11,7 @@ class RendezVousSerializer(serializers.ModelSerializer):
     medecin_nom = serializers.SerializerMethodField()
     salle_nom = serializers.CharField(source="salle.nom", read_only=True)
     type_salle_requis_label = serializers.CharField(source="get_type_salle_requis_display", read_only=True)
+    statut_label = serializers.CharField(source="get_statut_display", read_only=True)
 
     class Meta:
         model = RendezVous
@@ -28,6 +29,7 @@ class RendezVousSerializer(serializers.ModelSerializer):
             "duree_minutes",
             "motif",
             "statut",
+            "statut_label",
             "notes",
         ]
 

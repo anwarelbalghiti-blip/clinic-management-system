@@ -1,9 +1,9 @@
 from django.contrib import admin
 from django.urls import include, path
-from consultations.views import consultations_api
+from consultations.views import consultations_api, consultation_from_rendezvous_api, consultation_terminer_api
 from medecins.views import medecins_api
 from patients.views import patients_api
-from rendezvous.views import rendezvous_api, rendezvous_verifier_api
+from rendezvous.views import rendezvous_api, rendezvous_verifier_api, rendezvous_action_api
 from salles.views import salles_api, salles_disponibles_api
 
 from . import frontend_views
@@ -28,11 +28,14 @@ urlpatterns = [
     path("api/medecins/<int:pk>/", medecins_api, name="api_medecin_detail"),
     path("api/rendezvous/verifier/", rendezvous_verifier_api, name="api_rendezvous_verifier"),
     path("api/rendezvous/", rendezvous_api, name="api_rendezvous"),
+    path("api/rendezvous/<int:pk>/<str:action>/", rendezvous_action_api, name="api_rendezvous_action"),
     path("api/rendezvous/<int:pk>/", rendezvous_api, name="api_rendezvous_detail"),
     path("api/salles/disponibles/", salles_disponibles_api, name="api_salles_disponibles"),
     path("api/salles/", salles_api, name="api_salles"),
     path("api/salles/<int:pk>/", salles_api, name="api_salle_detail"),
     path("api/consultations/", consultations_api, name="api_consultations"),
+    path("api/consultations/from-rendezvous/<int:rdv_id>/", consultation_from_rendezvous_api, name="api_consultation_from_rendezvous"),
+    path("api/consultations/<int:pk>/terminer/", consultation_terminer_api, name="api_consultation_terminer"),
     path("api/consultations/<int:pk>/", consultations_api, name="api_consultation_detail"),
 
     path("", frontend_views.login_page, name="home"),

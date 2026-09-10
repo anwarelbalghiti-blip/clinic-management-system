@@ -1,74 +1,20 @@
-import { useEffect, useState } from "react";
-import CrudPage from "../components/CrudPage";
+import { useEffect, useMemo, useState } from "react";
+import { AlertCircle, CheckCircle2, ClipboardList, Loader2, RefreshCw, Save } from "lucide-react";
 import { api } from "../api/client";
-
-const baseEmptyForm = {
-  patient: "",
-  medecin: "",
-  date_consultation: "",
-  motif: "",
-  symptomes: "",
-  diagnostic: "",
-  tension_arterielle: "",
-  temperature: "",
-  poids: "",
-  traitement: "",
-  recommandations: "",
-};
-
+const emptyForm = { symptomes: "", examen_clinique: "", diagnostic: "", tension_arterielle: "", temperature: "", poids: "", traitement: "", recommandations: "", ordonnance: "" };
+function formatDate(value) { return value ? new Date(value).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) : "-"; }
 function Consultations({ account }) {
-  const [patients, setPatients] = useState([]);
-  const [medecins, setMedecins] = useState([]);
+  const [rendezvous, setRendezvous] = useState([]), [consultations, setConsultations] = useState([]), [patients, setPatients] = useState([]);
+  const [selectedPatientId, setSelectedPatientId] = useState(""), [activeConsultation, setActiveConsultation] = useState(null), [form, setForm] = useState(emptyForm), [message, setMessage] = useState(""), [messageType, setMessageType] = useState("info"), [loading, setLoading] = useState(false), [saving, setSaving] = useState(false);
   const medecinId = account?.role === "medecin" ? account.medecin_id : null;
-  const emptyForm = medecinId ? { ...baseEmptyForm, medecin: String(medecinId) } : baseEmptyForm;
-
-  useEffect(() => {
-    api.patients.list().then(setPatients).catch(() => setPatients([]));
-    api.medecins.list().then(setMedecins).catch(() => setMedecins([]));
-  }, []);
-
-  const patientOptions = [{ value: "", label: "Choisir un patient" }].concat(
-    patients.map((patient) => ({ value: String(patient.id), label: `${patient.nom} ${patient.prenom}` }))
-  );
-
-  const availableMedecins = medecinId ? medecins.filter((medecin) => medecin.id === medecinId) : medecins;
-  const medecinOptions = [{ value: "", label: "Choisir un medecin" }].concat(
-    availableMedecins.map((medecin) => ({ value: String(medecin.id), label: `${medecin.nom} ${medecin.prenom} - ${medecin.specialite}` }))
-  );
-
-  const fields = [
-    { name: "patient", label: "Patient", type: "select", required: true, options: patientOptions },
-    { name: "medecin", label: "Medecin", type: "select", required: true, options: medecinOptions },
-    { name: "date_consultation", label: "Date consultation", type: "datetime-local", required: true },
-    { name: "motif", label: "Motif", required: true },
-    { name: "symptomes", label: "Symptomes", type: "textarea" },
-    { name: "diagnostic", label: "Diagnostic", type: "textarea" },
-    { name: "tension_arterielle", label: "Tension arterielle" },
-    { name: "temperature", label: "Temperature", type: "number" },
-    { name: "poids", label: "Poids", type: "number" },
-    { name: "traitement", label: "Traitement", type: "textarea" },
-    { name: "recommandations", label: "Recommandations", type: "textarea" },
-  ];
-
-  const columns = [
-    { key: "patient_nom", label: "Patient" },
-    { key: "medecin_nom", label: "Medecin" },
-    { key: "date_consultation", label: "Date" },
-    { key: "motif", label: "Motif" },
-    { key: "diagnostic", label: "Diagnostic" },
-  ];
-
-  return (
-    <CrudPage
-      title="Consultations"
-      description={medecinId ? "Consultations du medecin connecte." : "Enregistrement des consultations, diagnostic et traitement."}
-      apiModule={api.consultations}
-      emptyForm={emptyForm}
-      fields={fields}
-      columns={columns}
-      listParam={medecinId}
-    />
-  );
+  function show(text, type = "info") { setMessage(text); setMessageType(type); }
+  async function loadAll() { setLoading(true); try { const [rdvs, cons, pats] = await Promise.all([api.rendezvous.list(medecinId), api.consultations.list(medecinId), api.patients.list()]); setRendezvous(rdvs); setConsultations(cons); setPatients(pats); setMessage(""); } catch (e) { show(e.message, "error"); } finally { setLoading(false); } }
+  async function startConsultation(rdv) { try { const c = await api.consultations.startFromRendezVous(rdv.id); setActiveConsultation(c); setSelectedPatientId(String(c.patient)); setForm({ ...emptyForm, ...c, ordonnance: c.ordonnance?.instructions_generales || "" }); show("Consultation demarree.", "success"); await loadAll(); } catch (e) { show(e.message, "error"); } }
+  async function finishConsultation(e) { e.preventDefault(); if (!activeConsultation) return; setSaving(true); try { const saved = await api.consultations.finish(activeConsultation.id, form); setActiveConsultation(null); setForm(emptyForm); setSelectedPatientId(String(saved.patient)); show("Consultation terminee et ajoutee au dossier.", "success"); await loadAll(); } catch (err) { show(err.message, "error"); } finally { setSaving(false); } }
+  useEffect(() => { loadAll(); }, [account?.id, account?.role, account?.medecin_id]);
+  const agenda = useMemo(() => rendezvous.filter((r) => ["patient_arrive", "en_consultation", "confirme", "planifie"].includes(r.statut)), [rendezvous]);
+  const patient = patients.find((p) => String(p.id) === String(selectedPatientId));
+  const history = consultations.filter((c) => String(c.patient) === String(selectedPatientId));
+  return <main className="page page-enter consultation-workflow-page"><header className="page-header"><div><h1>Consultations medicales</h1><p>La consultation commence depuis un rendez-vous puis alimente le dossier patient.</p></div><button type="button" className="secondary-button" onClick={loadAll} disabled={loading}><RefreshCw size={17}/> Recharger</button></header>{message && <p className={`message message-${messageType}`}>{messageType === "error" ? <AlertCircle size={18}/> : <CheckCircle2 size={18}/>} {message}</p>}{loading && <p className="loading-line"><Loader2 size={18} className="spin"/> Chargement...</p>}<section className="consultation-grid"><div className="panel"><h2>Agenda et patients arrives</h2><div className="workflow-list compact">{agenda.map((rdv) => <article className="workflow-card" key={rdv.id}><div><span className={`status status-${rdv.statut}`}>{rdv.statut_label || rdv.statut}</span><h3>{rdv.patient_nom}</h3><p>{formatDate(rdv.date_heure)} - {rdv.motif}</p><small>{rdv.salle_nom || "Salle non affectee"}</small></div><div className="workflow-actions"><button type="button" className="secondary-button" onClick={() => setSelectedPatientId(String(rdv.patient))}>Dossier patient</button>{rdv.statut === "patient_arrive" && <button type="button" onClick={() => startConsultation(rdv)}><ClipboardList size={16}/> Demarrer</button>}</div></article>)}{!agenda.length && <article className="workflow-card empty-state">Aucun rendez-vous actif.</article>}</div></div><div className="panel patient-record-panel"><h2>Dossier patient</h2><select value={selectedPatientId} onChange={(e) => setSelectedPatientId(e.target.value)}><option value="">Choisir un patient</option>{patients.map((p) => <option key={p.id} value={p.id}>{p.nom} {p.prenom}</option>)}</select>{patient ? <div className="patient-record"><h3>{patient.prenom} {patient.nom}</h3><p><strong>CIN:</strong> {patient.numero_identite || "-"}</p><p><strong>Groupe sanguin:</strong> {patient.groupe_sanguin || "Non renseigne"}</p><p><strong>Allergies:</strong> {patient.allergies || "Aucune information"}</p><p><strong>Antecedents:</strong> {patient.antecedents || "Aucune information"}</p><p><strong>Traitements:</strong> {patient.traitements_en_cours || "Aucune information"}</p></div> : <p>Selectionne un patient pour consulter son dossier medical.</p>}</div></section>{activeConsultation && <section className="panel consultation-editor"><h2>Consultation en cours</h2><form onSubmit={finishConsultation} className="medical-form"><label>Symptomes<textarea value={form.symptomes || ""} onChange={(e) => setForm({ ...form, symptomes: e.target.value })}/></label><label>Examen clinique<textarea value={form.examen_clinique || ""} onChange={(e) => setForm({ ...form, examen_clinique: e.target.value })}/></label><label>Diagnostic<textarea value={form.diagnostic || ""} onChange={(e) => setForm({ ...form, diagnostic: e.target.value })}/></label><div className="form-grid three"><label>Tension<input value={form.tension_arterielle || ""} onChange={(e) => setForm({ ...form, tension_arterielle: e.target.value })}/></label><label>Temperature<input type="number" step="0.1" value={form.temperature || ""} onChange={(e) => setForm({ ...form, temperature: e.target.value })}/></label><label>Poids<input type="number" step="0.1" value={form.poids || ""} onChange={(e) => setForm({ ...form, poids: e.target.value })}/></label></div><label>Traitement<textarea value={form.traitement || ""} onChange={(e) => setForm({ ...form, traitement: e.target.value })}/></label><label>Ordonnance<textarea value={form.ordonnance || ""} onChange={(e) => setForm({ ...form, ordonnance: e.target.value })} placeholder="Medicaments, dosage, duree..."/></label><label>Recommandations<textarea value={form.recommandations || ""} onChange={(e) => setForm({ ...form, recommandations: e.target.value })}/></label><button type="submit" disabled={saving}><Save size={17}/> {saving ? "Enregistrement..." : "Terminer consultation"}</button></form></section>}<section className="panel"><h2>Historique des consultations</h2><div className="history-list">{history.map((c) => <article className="history-card" key={c.id}><strong>{formatDate(c.date_consultation)} - {c.medecin_nom}</strong><span>{c.motif}</span><p>{c.diagnostic || "Diagnostic non renseigne"}</p>{c.ordonnance && <small>Ordonnance: {c.ordonnance.instructions_generales || "Voir details"}</small>}</article>)}{selectedPatientId && !history.length && <p>Aucune consultation enregistree pour ce patient.</p>}{!selectedPatientId && <p>Choisis un patient pour afficher son historique.</p>}</div></section></main>;
 }
-
 export default Consultations;
