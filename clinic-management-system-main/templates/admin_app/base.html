@@ -1,0 +1,36 @@
+{% load static %}
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Interface administrateur{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'css/clinic.css' %}">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">Clinique Pro</div>
+      <div class="role">Interface administrateur</div>
+      <nav class="nav">
+        <a href="{% url 'admin_dashboard' %}">Tableau de bord</a>
+        <a href="{% url 'admin_patients_list' %}">Patients</a>
+        <a href="{% url 'admin_medecins_list' %}">Medecins</a>
+        <a href="{% url 'admin_rendezvous_list' %}">Rendez-vous</a>
+        <a href="{% url 'admin_consultations_list' %}">Consultations</a>
+        <a href="{% url 'logout_page' %}">Deconnexion</a>
+      </nav>
+    </aside>
+    <main>
+      <header class="topbar">
+        <strong>Interface administrateur</strong>
+        <span>{{ request.user.email|default:request.user.username }}</span>
+      </header>
+      <section class="content">
+        {% if messages %}<div class="messages">{% for message in messages %}<div class="message">{{ message }}</div>{% endfor %}</div>{% endif %}
+        {% block content %}{% endblock %}
+      </section>
+    </main>
+  </div>
+</body>
+</html>

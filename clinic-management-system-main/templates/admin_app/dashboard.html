@@ -1,0 +1,12 @@
+{% extends "admin_app/base.html" %}
+{% block title %}Pilotage clinique{% endblock %}
+{% block content %}
+  <h1 class="page-title">Pilotage clinique</h1>
+  <p class="subtitle">Vue globale de l'activite et des donnees principales.</p>
+  <section class="grid">
+    <article class="card"><div>Patients</div><div class="metric">{{ patients_count }}</div></article>
+<article class="card"><div>Medecins</div><div class="metric">{{ medecins_count }}</div></article>
+<article class="card"><div>Rendez-vous</div><div class="metric">{{ rendezvous_count }}</div></article>
+<article class="card"><div>Consultations</div><div class="metric">{{ consultations_count }}</div></article>
+  </section>
+{% endblock %}

@@ -1,0 +1,219 @@
+@startuml
+top to bottom direction
+
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+skinparam linetype ortho
+skinparam defaultFontName Arial
+skinparam dpi 150
+
+title Diagramme de classes — Système de gestion de clinique
+
+package "Comptes et rôles" {
+  class "Utilisateur\n(Django auth.User)" as Utilisateur {
+    +id : int <<PK>>
+    +username : string
+    +email : string
+    +is_active : boolean
+    +is_superuser : boolean
+  }
+
+  class ProfilUtilisateur {
+    +id : int <<PK>>
+    +user_id : int <<FK, unique>>
+    +role : RoleUtilisateur
+    +telephone : string
+    +adresse : text
+    +actif : boolean
+    +__str__() : string
+  }
+
+  enum RoleUtilisateur {
+    admin
+    medecin
+    reception
+  }
+}
+
+package "Données cliniques et planning" {
+  class Patient {
+    +id : int <<PK>>
+    +nom : string
+    +prenom : string
+    +date_naissance : date
+    +sexe : string
+    +numero_identite : string <<unique>>
+    +groupe_sanguin : string
+    +allergies : text
+    +antecedents : text
+    +traitements_en_cours : text
+    +actif : boolean
+    +clean()
+    +save()
+    +__str__() : string
+  }
+
+  class Medecin {
+    +id : int <<PK>>
+    +user_id : int <<FK, unique, nullable>>
+    +nom : string
+    +prenom : string
+    +specialite : string
+    +numero_ordre : string <<unique>>
+    +email : string
+    +heure_debut_travail : time
+    +heure_fin_travail : time
+    +jours_travail : string
+    +actif : boolean
+    +__str__() : string
+  }
+
+  class Salle {
+    +id : int <<PK>>
+    +nom : string <<unique>>
+    +type_salle : string
+    +capacite : int
+    +etat : string
+    +notes : text
+    +__str__() : string
+  }
+
+  class RendezVous {
+    +id : int <<PK>>
+    +patient_id : int <<FK>>
+    +medecin_id : int <<FK>>
+    +salle_id : int <<FK, nullable>>
+    +type_salle_requis : string
+    +date_heure : datetime
+    +duree_minutes : int
+    +motif : string
+    +statut : StatutRendezVous
+    +notes : text
+    +scheduled_end : datetime
+    +is_archived(at) : boolean
+    +archived : boolean
+    +__str__() : string
+  }
+
+  class Consultation {
+    +id : int <<PK>>
+    +patient_id : int <<FK>>
+    +medecin_id : int <<FK>>
+    +rendezvous_id : int <<FK, unique, nullable>>
+    +date_consultation : datetime
+    +motif : string
+    +symptomes : text
+    +examen_clinique : text
+    +diagnostic : text
+    +traitement : text
+    +recommandations : text
+    +prochain_controle : date
+    +__str__() : string
+  }
+
+  class Ordonnance {
+    +id : int <<PK>>
+    +consultation_id : int <<FK, unique>>
+    +date_prescription : date
+    +instructions_generales : text
+    +__str__() : string
+  }
+
+  class LigneOrdonnance {
+    +id : int <<PK>>
+    +ordonnance_id : int <<FK>>
+    +medicament : string
+    +dosage : string
+    +frequence : string
+    +duree : string
+    +instructions : text
+    +__str__() : string
+  }
+
+  enum StatutRendezVous {
+    planifie
+    confirme
+    patient_arrive
+    en_consultation
+    termine
+    annule
+    absent
+  }
+}
+
+package "Traçabilité" {
+  class ChatbotLog {
+    +id : int <<PK>>
+    +user_id : int <<FK, nullable>>
+    +role : string
+    +message : text
+    +function_name : string
+    +arguments : JSON
+    +reply : text
+    +success : boolean
+    +error : text
+    +created_at : datetime
+    +__str__() : string
+  }
+}
+
+' Relations persistées réellement définies dans les modèles Django
+Utilisateur "1" -- "0..1" ProfilUtilisateur : profil_clinique
+Utilisateur "0..1" -- "0..1" Medecin : fiche_medecin
+Utilisateur "0..1" -- "0..*" ChatbotLog : chatbot_logs
+ProfilUtilisateur --> RoleUtilisateur : role
+
+Patient "1" -- "0..*" RendezVous : rendezvous
+Medecin "1" -- "0..*" RendezVous : rendezvous
+Salle "0..1" -- "0..*" RendezVous : rendezvous
+
+Patient "1" -- "0..*" Consultation : consultations
+Medecin "1" -- "0..*" Consultation : consultations
+RendezVous "0..1" -- "0..1" Consultation : consultation
+Consultation "1" -- "0..1" Ordonnance : ordonnance
+Ordonnance "1" -- "0..*" LigneOrdonnance : lignes
+RendezVous --> StatutRendezVous : statut
+
+' Liens cachés : stabilisent une lecture de haut en bas sur A4 paysage
+Utilisateur -[hidden]down-> Patient
+ProfilUtilisateur -[hidden]down-> Medecin
+Patient -[hidden]right-> RendezVous
+RendezVous -[hidden]right-> Consultation
+Consultation -[hidden]right-> Ordonnance
+
+legend bottom
+|= Élément |= Signification |
+| <<PK>> | Clé primaire |
+| <<FK>> | Clé étrangère |
+| <<FK, unique>> | Relation OneToOneField |
+| 1 -- 0..* | Un objet peut être lié à zéro, un ou plusieurs objets |
+| RoleUtilisateur | Les rôles admin, medecin et reception sont des valeurs de ProfilUtilisateur.role. |
+| Dossier médical | Aucun modèle DossierMedical n'existe : les données médicales sont réparties entre Patient et Consultation. |
+| Médicament | Aucun modèle Medicament n'existe : le champ medicament appartient à LigneOrdonnance. |
+| Notifications | Aucun modèle Notification n'existe : les e-mails sont des fonctions de notifications/services.py. |
+endlegend
+
+note top of Utilisateur
+Classe Django réellement utilisée pour
+l'authentification et la session.
+end note
+
+note right of ProfilUtilisateur
+Administrateur et Réceptionniste ne sont pas
+des classes Django : ce sont des valeurs du champ role.
+Medecin possède une fiche métier distincte,
+liée facultativement à Utilisateur.
+end note
+
+note bottom of RendezVous
+patient, medecin et salle sont des ForeignKey.
+La salle est nullable dans le modèle ; l'API la rend obligatoire.
+end note
+
+note bottom of Consultation
+Une consultation peut être liée à un seul rendez-vous,
+et un rendez-vous à une seule consultation.
+end note
+
+@enduml

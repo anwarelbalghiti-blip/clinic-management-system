@@ -1,0 +1,15 @@
+{% extends base_template %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+  <h1 class="page-title">{{ title }}</h1>
+  <section class="panel">
+    <div style="padding:18px">
+      <p>Confirmer la suppression de : <strong>{{ object }}</strong></p>
+      <form method="post" class="actions">
+        {% csrf_token %}
+        <button class="btn danger" type="submit">Supprimer</button>
+        <button class="btn secondary" type="button" onclick="history.back()">Annuler</button>
+      </form>
+    </div>
+  </section>
+{% endblock %}

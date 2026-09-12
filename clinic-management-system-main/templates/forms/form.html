@@ -1,0 +1,26 @@
+{% extends base_template %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+  <h1 class="page-title">{{ title }}</h1>
+  <section class="panel">
+    <div class="panel-head"><strong>Formulaire</strong></div>
+    <div style="padding:16px">
+      <form method="post">
+        {% csrf_token %}
+        <div class="fields">
+          {% for field in form %}
+            <div>
+              <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+              {{ field }}
+              {% if field.errors %}<small style="color:#dc2626">{{ field.errors|join:", " }}</small>{% endif %}
+            </div>
+          {% endfor %}
+        </div>
+        <div class="actions" style="margin-top:18px">
+          <button class="btn" type="submit">Enregistrer</button>
+          <button class="btn secondary" type="button" onclick="history.back()">Annuler</button>
+        </div>
+      </form>
+    </div>
+  </section>
+{% endblock %}

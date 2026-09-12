@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.log
+*.tmp
+*.bak
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Environnements locaux
+venv/
+.venv/
+env/
+.env
+.env.*
+!.env.example
+
+# Django
+staticfiles/
+media/
+db.sqlite3
+
+# Node / React
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+
+# Backups locaux generes pendant le developpement
+_backup*/
+_backup_*/
+outputs/
+
+# IDE / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

@@ -1,0 +1,1 @@
+# Aucun modele a afficher dans Django admin.
