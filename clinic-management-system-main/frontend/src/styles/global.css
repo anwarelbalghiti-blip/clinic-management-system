@@ -4,26 +4,26 @@
 
 @layer base {
   :root {
-    color-scheme: dark;
-    --background: #080909;
-    --surface: #121313;
-    --surface-elevated: #171817;
-    --bg-primary: #080909;
-    --bg-secondary: #0D0E0E;
-    --bg-elevated: #171817;
-    --bg-panel: #121313;
-    --gold-primary: #C8A24A;
-    --gold-hover: #D8B866;
-    --gold-muted: #8F783B;
-    --champagne: #D8B866;
-    --ivory: #F3F1EA;
-    --text-primary: #F3F1EA;
-    --text-secondary: #AAA79F;
-    --text-muted: #6F6D68;
-    --border-primary: rgba(200, 162, 74, 0.16);
-    --border-soft: rgba(243, 241, 234, 0.08);
-    --success: #7FA58D;
-    --warning: #d8a24a;
+    color-scheme: light;
+    --background: #FFFFFF;
+    --surface: #EAF3FB;
+    --surface-elevated: #FFFFFF;
+    --bg-primary: #FFFFFF;
+    --bg-secondary: #EAF3FB;
+    --bg-elevated: #FFFFFF;
+    --bg-panel: #EAF3FB;
+    --gold-primary: #0B3B75;
+    --gold-hover: #0B3B75;
+    --gold-muted: #7BCB7A;
+    --champagne: #7BCB7A;
+    --ivory: #FFFFFF;
+    --text-primary: #334155;
+    --text-secondary: #334155;
+    --text-muted: #334155;
+    --border-primary: #0B3B75;
+    --border-soft: #EAF3FB;
+    --success: #7BCB7A;
+    --warning: #7BCB7A;
     --danger: #B96964;
     --danger-bright: #D18A84;
     --radius-sm: 6px;
@@ -1355,6 +1355,308 @@
     border-radius: var(--radius-xl);
     background: var(--bg-elevated);
     box-shadow: var(--shadow-lg);
+  }
+}
+
+/* Unified dark navy theme for the complete clinic application. */
+@layer components {
+  :root {
+    color-scheme: dark;
+    --bg-primary: #080F1C;
+    --bg-secondary: #0B1526;
+    --bg-elevated: #12233C;
+    --bg-panel: #12233C;
+    --surface: #12233C;
+    --surface-elevated: #172B47;
+    --text-primary: #F8FAFC;
+    --text-secondary: #CBD5E1;
+    --text-muted: #94A3B8;
+    --border-primary: rgba(96, 165, 250, 0.36);
+    --border-soft: rgba(148, 163, 184, 0.20);
+    --gold-primary: #123B73;
+    --gold-hover: #1B4F90;
+    --gold-muted: #60A5FA;
+    --champagne: #60A5FA;
+    --success: #7BCB7A;
+  }
+
+  body, .main-area {
+    background: radial-gradient(circle at 82% 4%, rgba(37, 99, 235, 0.12), transparent 32%), linear-gradient(145deg, #080F1C 0%, #0B1526 54%, #101D32 100%) !important;
+  }
+
+  .sidebar {
+    background: linear-gradient(180deg, #060B14 0%, #0A1220 100%) !important;
+    border-right-color: rgba(96, 165, 250, 0.20) !important;
+  }
+
+  .topbar {
+    background: rgba(8, 15, 28, 0.92) !important;
+    border-bottom-color: rgba(96, 165, 250, 0.22) !important;
+  }
+
+  .topbar-context strong, .topbar-context span, .topbar input, .topbar button,
+  .topbar .topbar-icon, .topbar .profile-trigger,
+  .sidebar-brand strong, .sidebar-brand small, .sidebar-nav button, .logout-button {
+    color: #F8FAFC !important;
+  }
+
+  .topbar input, .topbar .topbar-icon, .topbar .profile-trigger,
+  input, select, textarea {
+    background: #0F1D32 !important;
+    color: #F8FAFC !important;
+    border-color: rgba(96, 165, 250, 0.45) !important;
+  }
+
+  .card, .panel, .table-panel, .workflow-card, .history-card, .chat-widget,
+  .login-card, .login-brand-panel, .notification-panel, .profile-panel, .modal-content {
+    background: linear-gradient(180deg, #172B47 0%, #12233C 100%) !important;
+    border-color: rgba(96, 165, 250, 0.30) !important;
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.28) !important;
+  }
+
+  .page-header h1, .panel h2, .panel h3, .card h2, .card h3,
+  .workflow-card h3, .history-card strong, .modal-header h2,
+  .login-brand-panel h1, .login-heading-centered h2 {
+    color: #F8FAFC !important;
+  }
+
+  .page-header p, .panel p, .card p, .workflow-card p, .history-card p,
+  .workflow-meta, .workflow-meta span, td, .form-help, .empty-state {
+    color: #CBD5E1 !important;
+  }
+
+  th {
+    color: #BFDBFE !important;
+    background: rgba(37, 99, 235, 0.16) !important;
+  }
+
+  button, .workflow-filters button.active, .workflow-filters button:hover {
+    color: #F8FAFC !important;
+    background: #123B73 !important;
+    border-color: #2563EB !important;
+  }
+
+  .secondary-button, .ghost-button, .workflow-filters button {
+    color: #BFDBFE !important;
+    background: #0F1D32 !important;
+    border-color: rgba(96, 165, 250, 0.40) !important;
+  }
+
+  .sidebar-nav button.active, .sidebar-nav button:hover {
+    color: #FFFFFF !important;
+    background: rgba(37, 99, 235, 0.24) !important;
+    border-color: rgba(96, 165, 250, 0.30) !important;
+  }
+
+  .status {
+    color: #BFDBFE !important;
+    background: rgba(37, 99, 235, 0.15) !important;
+    border-color: rgba(96, 165, 250, 0.32) !important;
+  }
+
+  .status-termine, .status-confirme, .status-patient_arrive, .status-en_consultation {
+    color: #B7F0B6 !important;
+    background: rgba(123, 203, 122, 0.15) !important;
+    border-color: rgba(123, 203, 122, 0.36) !important;
+  }
+}
+
+/* Dark blue and black clinical theme. */
+@layer components {
+  :root {
+    color-scheme: dark;
+    --bg-primary: #080B12;
+    --bg-secondary: #0D1422;
+    --bg-elevated: #121C2D;
+    --bg-panel: #121C2D;
+    --surface: #121C2D;
+    --surface-elevated: #18263B;
+    --text-primary: #FFFFFF;
+    --text-secondary: #CBD5E1;
+    --text-muted: #94A3B8;
+    --border-primary: rgba(59, 130, 246, 0.42);
+    --border-soft: rgba(148, 163, 184, 0.22);
+    --gold-primary: #0B3B75;
+    --gold-hover: #1559A6;
+    --champagne: #60A5FA;
+    --gold-muted: #7BCB7A;
+  }
+
+  body, .main-area {
+    background: linear-gradient(145deg, #080B12 0%, #0D1422 52%, #101C31 100%) !important;
+  }
+
+  .sidebar {
+    background: linear-gradient(180deg, #05070C 0%, #0B1220 100%) !important;
+  }
+
+  .topbar {
+    background: rgba(8, 11, 18, 0.94) !important;
+    border-bottom-color: rgba(59, 130, 246, 0.30) !important;
+  }
+
+  .topbar-context strong,
+  .topbar-context span,
+  .topbar input,
+  .topbar button,
+  .topbar .topbar-icon,
+  .topbar .profile-trigger {
+    color: #FFFFFF !important;
+  }
+
+  .topbar input,
+  .topbar .topbar-icon,
+  .topbar .profile-trigger,
+  input, select, textarea {
+    background: #121C2D !important;
+    color: #FFFFFF !important;
+    border-color: rgba(96, 165, 250, 0.42) !important;
+  }
+
+  .workflow-card,
+  .panel,
+  .card,
+  .table-panel,
+  .history-card,
+  .login-card,
+  .login-brand-panel {
+    background: linear-gradient(180deg, #18263B 0%, #121C2D 100%) !important;
+    border-color: rgba(96, 165, 250, 0.28) !important;
+  }
+
+  .page-header h1,
+  .panel h2,
+  .workflow-card h3,
+  .workflow-card p,
+  .workflow-card span,
+  .workflow-meta,
+  .workflow-meta span,
+  .login-brand-panel h1,
+  .login-heading-centered h2 {
+    color: #FFFFFF !important;
+  }
+
+  .page-header p,
+  .panel p,
+  .card p,
+  .history-card p,
+  td {
+    color: #CBD5E1 !important;
+  }
+
+  button,
+  .workflow-filters button.active,
+  .workflow-filters button:hover {
+    color: #FFFFFF !important;
+    background: #0B3B75 !important;
+    border-color: #2563EB !important;
+  }
+
+  .secondary-button,
+  .ghost-button,
+  .workflow-filters button {
+    color: #BFDBFE !important;
+    background: #121C2D !important;
+    border-color: rgba(96, 165, 250, 0.35) !important;
+  }
+}
+
+/* Palette clinique professionnelle */
+@layer components {
+  body {
+    background: linear-gradient(180deg, #FFFFFF 0%, #EAF3FB 100%);
+  }
+
+  .main-area {
+    background: linear-gradient(180deg, #FFFFFF 0%, #EAF3FB 100%);
+  }
+
+  .sidebar {
+    background: linear-gradient(180deg, #0B3B75 0%, #082E5B 100%);
+    border-right-color: rgba(123, 203, 122, 0.42);
+  }
+
+  .sidebar-brand strong,
+  .sidebar-brand small,
+  .sidebar-nav button,
+  .logout-button,
+  .sidebar-nav button:hover,
+  .sidebar-nav button.active {
+    color: #FFFFFF;
+  }
+
+  .sidebar-brand > span {
+    color: #7BCB7A;
+    border-color: #7BCB7A;
+    background: rgba(255, 255, 255, 0.08);
+  }
+
+  .sidebar-nav button:hover,
+  .sidebar-nav button.active {
+    background: rgba(123, 203, 122, 0.18);
+    border-color: rgba(123, 203, 122, 0.32);
+  }
+
+  .topbar,
+  .notification-panel,
+  .profile-panel,
+  .card, .panel, .table-panel, .login-card, .workflow-card, .history-card, .chat-widget {
+    background: #FFFFFF;
+    border-color: #EAF3FB;
+    box-shadow: 0 10px 28px rgba(11, 59, 117, 0.10);
+  }
+
+  .page-header h1,
+  .panel h2,
+  .notification-panel-head strong,
+  .profile-panel-head strong,
+  .card h2, .card h3, .workflow-card h3, .history-card strong {
+    color: #0B3B75;
+  }
+
+  input, select, textarea {
+    color: #334155;
+    background: #FFFFFF;
+    border-color: #BBD6EC;
+  }
+
+  input:focus, select:focus, textarea:focus {
+    border-color: #0B3B75;
+    background: #FFFFFF;
+    box-shadow: 0 0 0 4px rgba(123, 203, 122, 0.22);
+  }
+
+  button {
+    color: #FFFFFF;
+    background: #0B3B75;
+    border-color: #0B3B75;
+    box-shadow: 0 10px 22px rgba(11, 59, 117, 0.18);
+  }
+
+  button:hover {
+    background: #082E5B;
+    border-color: #082E5B;
+  }
+
+  .secondary-button, .ghost-button, .sort-button {
+    color: #0B3B75;
+    background: #EAF3FB;
+    border-color: #BBD6EC;
+  }
+
+  .secondary-button:hover, .ghost-button:hover {
+    color: #0B3B75;
+    background: #D7EAF8;
+    border-color: #7BCB7A;
+  }
+
+  th {
+    color: #0B3B75;
+    background: #EAF3FB;
+  }
+
+  td, .page-header p, .panel p, .card p, .workflow-card p, .history-card p {
+    color: #334155;
   }
 }
 
@@ -2743,4 +3045,115 @@
   .login-heading-centered {
     margin-bottom: 22px;
   }
+}
+
+/* Final clinical colour overrides: keep all text readable. */
+@layer components {
+  .sidebar {
+    background: linear-gradient(180deg, #0B3B75 0%, #082E5B 100%) !important;
+  }
+
+  .sidebar-brand strong,
+  .sidebar-brand small,
+  .sidebar-nav button,
+  .logout-button,
+  .sidebar-nav button:hover,
+  .sidebar-nav button.active,
+  .sidebar-footer {
+    color: #FFFFFF !important;
+  }
+
+  .sidebar-nav button:hover,
+  .sidebar-nav button.active {
+    background: rgba(123, 203, 122, 0.20) !important;
+    border-color: rgba(123, 203, 122, 0.45) !important;
+  }
+
+  .topbar {
+    background: #FFFFFF !important;
+    border-bottom-color: #BBD6EC !important;
+  }
+
+  .topbar-context strong,
+  .topbar-context span,
+  .topbar input,
+  .topbar button,
+  .topbar .topbar-icon,
+  .topbar .profile-trigger {
+    color: #0B3B75 !important;
+  }
+
+  .topbar input,
+  .topbar .topbar-icon,
+  .topbar .profile-trigger {
+    background: #FFFFFF !important;
+    border-color: #BBD6EC !important;
+  }
+
+  .workflow-card,
+  .panel,
+  .card,
+  .table-panel,
+  .history-card {
+    background: #FFFFFF !important;
+    border-color: #BBD6EC !important;
+  }
+
+  .workflow-card h3,
+  .workflow-card p,
+  .workflow-card span,
+  .workflow-meta,
+  .workflow-meta span {
+    color: #334155 !important;
+  }
+
+  .status {
+    color: #0B3B75 !important;
+    background: #EAF3FB !important;
+    border-color: #BBD6EC !important;
+  }
+
+  .status-termine,
+  .status-confirme,
+  .status-patient_arrive,
+  .status-en_consultation {
+    color: #216E38 !important;
+    background: rgba(123, 203, 122, 0.18) !important;
+    border-color: #7BCB7A !important;
+  }
+
+  .workflow-filters button,
+  .secondary-button,
+  .ghost-button {
+    color: #0B3B75 !important;
+    background: #FFFFFF !important;
+    border-color: #BBD6EC !important;
+  }
+
+  .workflow-filters button.active,
+  .workflow-filters button:hover,
+  button:not(.secondary-button):not(.ghost-button) {
+    color: #FFFFFF !important;
+    background: #0B3B75 !important;
+    border-color: #0B3B75 !important;
+  }
+}
+
+/* Final navy-black theme overrides. */
+@layer components {
+  body, .main-area { background: linear-gradient(145deg, #080F1C 0%, #0B1526 54%, #101D32 100%) !important; }
+  .sidebar { background: linear-gradient(180deg, #060B14 0%, #0A1220 100%) !important; border-right-color: rgba(96, 165, 250, 0.20) !important; }
+  .topbar { background: rgba(8, 15, 28, 0.94) !important; border-bottom-color: rgba(96, 165, 250, 0.22) !important; }
+  .topbar-context strong, .topbar-context span, .topbar input, .topbar button, .topbar .topbar-icon, .topbar .profile-trigger, .sidebar-brand strong, .sidebar-brand small, .sidebar-nav button, .logout-button { color: #F8FAFC !important; }
+  .topbar input, .topbar .topbar-icon, .topbar .profile-trigger, input, select, textarea { background: #0F1D32 !important; color: #F8FAFC !important; border-color: rgba(96, 165, 250, 0.45) !important; }
+  .card, .panel, .table-panel, .workflow-card, .history-card, .chat-widget, .login-card, .login-brand-panel, .notification-panel, .profile-panel, .modal-content { background: linear-gradient(180deg, #172B47 0%, #12233C 100%) !important; border-color: rgba(96, 165, 250, 0.30) !important; }
+  .page-header h1, .panel h2, .panel h3, .card h2, .card h3, .workflow-card h3, .history-card strong, .modal-header h2, .login-brand-panel h1, .login-heading-centered h2 { color: #F8FAFC !important; }
+  .page-header p, .panel p, .card p, .workflow-card p, .history-card p, .workflow-meta, .workflow-meta span, td, .form-help, .empty-state { color: #CBD5E1 !important; }
+  th { color: #BFDBFE !important; background: rgba(37, 99, 235, 0.16) !important; }
+  button, .workflow-filters button.active, .workflow-filters button:hover { color: #F8FAFC !important; background: #123B73 !important; border-color: #2563EB !important; }
+  .secondary-button, .ghost-button, .workflow-filters button { color: #BFDBFE !important; background: #0F1D32 !important; border-color: rgba(96, 165, 250, 0.40) !important; }
+  .sidebar-nav button.active, .sidebar-nav button:hover { color: #FFFFFF !important; background: rgba(37, 99, 235, 0.24) !important; border-color: rgba(96, 165, 250, 0.30) !important; }
+  .status { color: #BFDBFE !important; background: rgba(37, 99, 235, 0.15) !important; border-color: rgba(96, 165, 250, 0.32) !important; }
+  .status-termine, .status-confirme, .status-patient_arrive, .status-en_consultation { color: #B7F0B6 !important; background: rgba(123, 203, 122, 0.15) !important; border-color: rgba(123, 203, 122, 0.36) !important; }
+  .login-brand-panel { background: transparent !important; border-color: transparent !important; box-shadow: none !important; }
 }

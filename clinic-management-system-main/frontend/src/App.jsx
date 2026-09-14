@@ -211,6 +211,7 @@ function AppContent() {
           </Routes>
         </motion.div>
       </AnimatePresence>
+      {activePage !== "Assistant" && <ChatWidget account={account} />}
     </AppShell>
   );
 }

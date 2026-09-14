@@ -1,5 +1,6 @@
 from datetime import datetime
 
+from django.db import transaction
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import api_view
@@ -74,8 +75,8 @@ def consultation_history_payload(rendezvous_items, user, now):
             data["consultation_history"] = [
                 {
                     "id": consultation.id,
-                    "date_consultation": consultation.date_consultation.strftime("%Y-%m-%dT%H:%M"),
-                    "date_fin_consultation": consultation.date_fin_consultation.strftime("%Y-%m-%dT%H:%M") if consultation.date_fin_consultation else "",
+                    "date_consultation": consultation.date_consultation.isoformat(),
+                    "date_fin_consultation": consultation.date_fin_consultation.isoformat() if consultation.date_fin_consultation else "",
                     "medecin_nom": str(consultation.medecin),
                     "motif": consultation.motif,
                     "diagnostic": consultation.diagnostic,
@@ -226,10 +227,11 @@ def rendezvous_verifier_api(request):
 
 
 @api_view(["POST"])
+@transaction.atomic
 def rendezvous_action_api(request, pk, action):
     try:
         rdv = scoped_queryset(
-            RendezVous.objects.select_related("patient", "medecin", "salle"),
+            RendezVous.objects.select_for_update(of=("self",)).select_related("patient", "medecin", "salle"),
             request.user,
         ).get(pk=pk)
     except RendezVous.DoesNotExist:

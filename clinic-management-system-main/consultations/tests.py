@@ -231,11 +231,11 @@ class ConsultationStartTests(TestCase):
     def test_tomorrow_planned_is_rejected(self):
         self.assert_rejected_unchanged(self.appointment(self.now + timedelta(days=1), "planifie"))
 
-    def test_tomorrow_arrived_is_rejected_until_planned_time(self):
-        self.assert_rejected_unchanged(self.appointment(self.now + timedelta(days=1)))
+    def test_tomorrow_arrived_can_start_now(self):
+        self.assertEqual(self.start(self.appointment(self.now + timedelta(days=1))).status_code, 201)
 
-    def test_arrived_patient_is_rejected_before_planned_time(self):
-        self.assert_rejected_unchanged(self.appointment(self.now + timedelta(microseconds=1)))
+    def test_arrived_patient_can_start_before_planned_time(self):
+        self.assertEqual(self.start(self.appointment(self.now + timedelta(minutes=30))).status_code, 201)
 
     def test_exact_start_is_allowed_with_different_timezone_offsets(self):
         rdv = self.appointment(self.now.astimezone(datetime_timezone.utc))
@@ -260,6 +260,24 @@ class ConsultationStartTests(TestCase):
         self.assertEqual(rdv.statut, RendezVous.STATUT_TERMINE)
         self.assertEqual(Consultation.objects.get(rendezvous=rdv).diagnostic, "Controle normal")
 
+    def test_start_response_preserves_timezone(self):
+        rdv = self.appointment(self.now)
+        response = self.start(rdv)
+        parsed = datetime.fromisoformat(response.json()["date_consultation"])
+        self.assertIsNotNone(parsed.utcoffset())
+        self.assertEqual(parsed, self.now)
+
+    def test_finalized_consultation_cannot_be_reopened(self):
+        for state in (RendezVous.STATUT_PATIENT_ARRIVE, RendezVous.STATUT_EN_CONSULTATION):
+            rdv = self.appointment(self.now, state)
+            Consultation.objects.create(
+                rendezvous=rdv, patient=self.patient, medecin=self.medecin,
+                date_consultation=self.now, motif=rdv.motif, terminee=True,
+            )
+            self.assertEqual(self.start(rdv).status_code, 400)
+            rdv.refresh_from_db()
+            self.assertEqual(rdv.statut, state)
+
     def test_existing_consultation_is_reused(self):
         rdv = self.appointment(self.now - timedelta(minutes=1))
         consultation = Consultation.objects.create(
@@ -281,7 +299,7 @@ class ConsultationStartTests(TestCase):
             with self.subTest(status=status):
                 self.assert_rejected_unchanged(self.appointment(self.now, status))
 
-    def test_future_arrival_does_not_allow_early_start_via_api(self):
+    def test_future_arrival_allows_early_start_via_api(self):
         # Real API creation and DB reads, isolated from development data.
         response = self.client.post(reverse("api_rendezvous"), {
             "patient": self.patient.pk, "medecin": self.medecin.pk,
@@ -297,10 +315,11 @@ class ConsultationStartTests(TestCase):
         self.assertEqual(self.action(rdv, "patient-arrive").status_code, 200)
         rdv.refresh_from_db()
         self.assertEqual(rdv.statut, RendezVous.STATUT_PATIENT_ARRIVE)
-        self.assert_rejected_unchanged(rdv)
+        self.assertEqual(self.start(rdv).status_code, 201)
         rdv.refresh_from_db()
-        self.assertEqual(rdv.statut, RendezVous.STATUT_PATIENT_ARRIVE)
-        self.assertFalse(Consultation.objects.filter(rendezvous=rdv).exists())
+        self.assertEqual(rdv.statut, RendezVous.STATUT_EN_CONSULTATION)
+        self.assertEqual(Consultation.objects.get(rendezvous=rdv).date_consultation, self.now)
+        self.assertEqual(self.start(rdv).status_code, 200)
 
     def test_future_planned_appointment_remains_cancellable(self):
         rdv = self.appointment(self.now + timedelta(days=1), "planifie")

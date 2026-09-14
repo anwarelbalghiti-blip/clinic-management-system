@@ -1,10 +1,48 @@
-from django.core.cache import cache
+from contextlib import contextmanager
+from contextvars import ContextVar
+from time import time
+from django.core.cache import cache as fallback_cache
+
+_session = ContextVar("chatbot_session", default=None)
+
+@contextmanager
+def conversation_session(session):
+    token = _session.set(session)
+    try:
+        yield
+    finally:
+        _session.reset(token)
+
+class ConversationStore:
+    """Use the authenticated Django session across workers and page reloads."""
+    def get(self, key, default=None):
+        session = _session.get()
+        if session is None:
+            return fallback_cache.get(key, default)
+        entry = session.get(key)
+        if not entry or entry["expires"] <= time():
+            return default
+        return entry["value"]
+
+    def set(self, key, value, timeout):
+        session = _session.get()
+        if session is None:
+            return fallback_cache.set(key, value, timeout=timeout)
+        session[key] = {"value": value, "expires": time() + timeout}
+
+    def delete(self, key):
+        session = _session.get()
+        if session is None:
+            return fallback_cache.delete(key)
+        session.pop(key, None)
+
+cache = ConversationStore()
 
 
 CONTEXT_TTL_SECONDS = 1800
 PENDING_ACTION_TTL_SECONDS = 300
-MAX_RECENT_MESSAGES = 8
-MAX_TEXT_LENGTH = 500
+MAX_RECENT_MESSAGES = 40
+MAX_TEXT_LENGTH = 12000
 
 
 def _context_key(user):
@@ -51,6 +89,8 @@ def remember_patient_context(user, patient_name):
     if not patient_name:
         return
     context = get_conversation_context(user)
+    if (context.get("current_patient") or {}).get("name") != patient_name:
+        context.pop("current_consultation", None)
     context["current_patient"] = {"name": patient_name}
     save_conversation_context(user, context)
 
@@ -110,8 +150,13 @@ def context_summary_message(user):
     recent = context.get("recent_messages") or []
     if recent:
         lines.append("Recent conversation:")
-        for item in recent[-MAX_RECENT_MESSAGES:]:
-            lines.append(f"- {item.get('role')}: {_clean_text(item.get('content'))}")
+        for item in recent[-8:]:
+            lines.append(f"- {item.get('role')}: {_clean_text(item.get('content'), limit=1000)}")
     else:
         lines.append("Recent conversation: none")
     return "\n".join(lines)
+
+
+def clear_conversation(user):
+    cache.delete(_context_key(user))
+    clear_pending_action(user)

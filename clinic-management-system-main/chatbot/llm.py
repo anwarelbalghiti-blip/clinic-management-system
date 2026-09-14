@@ -37,6 +37,16 @@ def remember_tool_context(user, tool_name, tool_result):
         patient = tool_result.get("patients", [{}])[0]
         remember_patient_context(user, patient.get("name"))
 
+    # Medical tools can identify one patient without calling ``search_patient``.
+    # Keep that patient in the conversation context so a follow-up such as
+    # "toutes les consultations" remains scoped to the same person.
+    if tool_name == "get_patient_consultations":
+        remember_patient_context(user, tool_result.get("patient"))
+
+    if tool_name == "get_patient_medical_record" and tool_result.get("count") == 1:
+        record = tool_result.get("records", [{}])[0]
+        remember_patient_context(user, record.get("patient"))
+
 
 def _conversation_context_message(user):
     return context_summary_message(user)
@@ -86,6 +96,30 @@ def _post_openai_chat_completion(payload):
         raise LLMUnavailable(f"OpenAI API request failed: {exc}") from exc
 
 
+def _assistant_message(data):
+    if not isinstance(data, dict):
+        raise LLMUnavailable("Invalid provider response.")
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        raise LLMUnavailable("Missing provider response choices.")
+    message = choices[0].get("message")
+    if not isinstance(message, dict):
+        raise LLMUnavailable("Invalid assistant message.")
+    content = message.get("content")
+    if content is not None and not isinstance(content, str):
+        raise LLMUnavailable("Invalid assistant content.")
+    calls = message.get("tool_calls") or []
+    if not isinstance(calls, list) or len(calls) > 8:
+        raise LLMUnavailable("Invalid tool calls.")
+    for call in calls:
+        if not isinstance(call, dict) or not isinstance(call.get("function"), dict):
+            raise LLMUnavailable("Invalid tool call.")
+        function = call["function"]
+        if not isinstance(function.get("name"), str) or not isinstance(function.get("arguments", "{}"), str):
+            raise LLMUnavailable("Invalid tool arguments.")
+    return message
+
+
 def generate_llm_reply(user, message):
     if settings.CHATBOT_LLM_PROVIDER != "openai":
         raise LLMUnavailable("Only the openai LLM provider is configured.")
@@ -93,8 +127,7 @@ def generate_llm_reply(user, message):
     tool_definitions = chatbot_tool_definitions()
     messages = _base_messages(user, message)
     data = _post_openai_chat_completion(_openai_payload(user, message, tools=tool_definitions, messages=messages))
-    choices = data.get("choices") or []
-    assistant_message = (choices[0].get("message") or {}) if choices else {}
+    assistant_message = _assistant_message(data)
     tool_calls = assistant_message.get("tool_calls") or []
 
     executed_tools = []
@@ -121,15 +154,17 @@ def generate_llm_reply(user, message):
                 }
             )
         data = _post_openai_chat_completion(_openai_payload(user, message, messages=messages))
-        choices = data.get("choices") or []
-        assistant_message = (choices[0].get("message") or {}) if choices else {}
+        assistant_message = _assistant_message(data)
 
+    failed = [item["result"] for item in executed_tools if not item["result"].get("success")]
     content = (assistant_message.get("content") or "").strip()
+    if failed and len(failed) == len(executed_tools):
+        content = "\n".join(item.get("message", "La demande n'a pas pu etre executee.") for item in failed)
     if not content:
         raise LLMUnavailable("OpenAI API returned an empty chatbot response.")
 
     return {
-        "success": True,
+        "success": all(item["result"].get("success", False) for item in executed_tools),
         "function": "llm_tool_response" if executed_tools else "llm_response",
         "reply": content,
         "arguments": {

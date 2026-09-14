@@ -43,8 +43,8 @@ def serialize_consultation(c):
         "id": c.id, "patient": c.patient_id, "patient_nom": str(c.patient),
         "medecin": c.medecin_id, "medecin_nom": str(c.medecin), "rendezvous": c.rendezvous_id,
         "rendezvous_statut": c.rendezvous.statut if c.rendezvous_id else "",
-        "date_consultation": c.date_consultation.strftime("%Y-%m-%dT%H:%M"),
-        "date_fin_consultation": c.date_fin_consultation.strftime("%Y-%m-%dT%H:%M") if c.date_fin_consultation else "",
+        "date_consultation": c.date_consultation.isoformat(),
+        "date_fin_consultation": c.date_fin_consultation.isoformat() if c.date_fin_consultation else "",
         "motif": c.motif, "symptomes": c.symptomes, "examen_clinique": c.examen_clinique,
         "diagnostic": c.diagnostic, "tension_arterielle": c.tension_arterielle,
         "temperature": str(c.temperature or ""), "poids": str(c.poids or ""),
@@ -156,20 +156,19 @@ def consultations_api(request, pk=None):
 
 
 @csrf_exempt
+@transaction.atomic
 def consultation_from_rendezvous_api(request, rdv_id):
     if request.method != "POST":
         return JsonResponse({"error": "Methode non autorisee"}, status=405)
     try:
         rdv = scoped_queryset(
-            RendezVous.objects.select_related("patient", "medecin"),
+            RendezVous.objects.select_for_update().select_related("patient", "medecin"),
             request.user,
         ).get(pk=rdv_id)
     except RendezVous.DoesNotExist:
         return JsonResponse({"error": "Rendez-vous introuvable."}, status=404)
     if rdv.statut not in (RendezVous.STATUT_PATIENT_ARRIVE, RendezVous.STATUT_EN_CONSULTATION):
         return JsonResponse({"error": "La consultation peut commencer seulement apres l'arrivee du patient."}, status=400)
-    if timezone.now() < rdv.date_heure:
-        return JsonResponse({"error": "Impossible de demarrer la consultation avant l'heure du rendez-vous."}, status=400)
     if rdv.archived:
         return JsonResponse({"error": "Ce rendez-vous est archive et en lecture seule."}, status=400)
     with transaction.atomic():
@@ -177,11 +176,15 @@ def consultation_from_rendezvous_api(request, rdv_id):
             c = Consultation.objects.filter(rendezvous=rdv).first()
             if not c:
                 return JsonResponse({"error": "Consultation en cours introuvable pour ce rendez-vous."}, status=400)
+            if c.terminee:
+                return JsonResponse({"error": "Cette consultation est deja terminee."}, status=400)
             return JsonResponse(serialize_consultation(c), status=200)
         c, created = Consultation.objects.get_or_create(
             rendezvous=rdv,
             defaults={"patient": rdv.patient, "medecin": rdv.medecin, "date_consultation": timezone.now(), "motif": rdv.motif},
         )
+        if c.terminee:
+            return JsonResponse({"error": "Cette consultation est deja terminee."}, status=400)
         rdv.statut = RendezVous.STATUT_EN_CONSULTATION
         rdv.save(update_fields=["statut", "date_modification"])
     return JsonResponse(serialize_consultation(c), status=201 if created else 200)

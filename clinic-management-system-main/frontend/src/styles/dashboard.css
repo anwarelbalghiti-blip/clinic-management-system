@@ -1,0 +1,40 @@
+/* Shared presentation for all dashboard roles. */
+.dashboard-professional.dashboard-minimal { max-width: 1280px; gap: 26px; }
+.dashboard-professional.dashboard-minimal .dashboard-header { display:flex; align-items:center; justify-content:space-between; gap:24px; padding:8px 0 24px; border-bottom:1px solid rgba(200,162,74,.16); }
+.dashboard-professional .dashboard-heading { display:grid; gap:10px; }
+.dashboard-professional.dashboard-minimal .dashboard-heading > span { font-size:11px; letter-spacing:.13em; text-transform:uppercase; }
+.dashboard-professional.dashboard-minimal .dashboard-header h1 { font-size:clamp(28px,3vw,38px); letter-spacing:-.035em; line-height:1.2; }
+.dashboard-professional .dashboard-header-tools { display:flex; flex-direction:column; align-items:flex-end; gap:12px; flex-shrink:0; }
+.dashboard-professional .dashboard-header-tools time { color:var(--text-secondary); font-size:13px; text-transform:capitalize; }
+.dashboard-professional .dashboard-header-tools button { min-height:38px; padding:8px 14px; font-size:12px; }
+.dashboard-professional.dashboard-minimal .kpi-grid { gap:20px; }
+.dashboard-professional.dashboard-minimal .stat-card { padding:24px; gap:14px; border:1px solid rgba(200,162,74,.16); border-radius:18px; background:linear-gradient(135deg,rgba(200,162,74,.045),transparent 70%),var(--surface); box-shadow:0 8px 24px rgba(0,0,0,.12); }
+.dashboard-professional .dashboard-stat-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.dashboard-professional.dashboard-minimal .stat-card-icon { width:42px; height:42px; border-radius:12px; }
+.dashboard-professional.dashboard-minimal .stat-card strong { font-size:42px; letter-spacing:-.04em; font-variant-numeric:tabular-nums; }
+.dashboard-professional.dashboard-minimal .stat-card small { font-size:12px; }
+.dashboard-professional.dashboard-minimal .dashboard-grid { grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr); gap:20px; align-items:start; }
+.dashboard-professional.dashboard-minimal .panel { padding:24px; border:1px solid rgba(243,241,234,.09); border-radius:18px; box-shadow:0 8px 24px rgba(0,0,0,.12); }
+.dashboard-professional.dashboard-minimal .panel-heading { padding-bottom:18px; margin-bottom:12px; border-bottom:1px solid rgba(243,241,234,.08); }
+.dashboard-professional.dashboard-minimal .panel-heading h2 { font-size:18px; letter-spacing:-.02em; }
+.dashboard-professional.dashboard-minimal .schedule-item { grid-template-columns:64px minmax(0,1fr) auto; padding:16px 8px; gap:14px; border-radius:10px; min-height:76px; }
+.dashboard-professional.dashboard-minimal .schedule-item time { font-variant-numeric:tabular-nums; background:rgba(200,162,74,.07); padding:10px 8px; border-radius:8px; text-align:center; }
+.dashboard-professional .schedule-item > span:not(.dashboard-status) { display:grid; gap:5px; min-width:0; }
+.dashboard-professional .schedule-item strong,.dashboard-professional .schedule-item small { overflow-wrap:anywhere; }
+.dashboard-professional .dashboard-status { padding:5px 9px; border:1px solid rgba(200,162,74,.2); border-radius:20px; color:var(--gold-primary); background:rgba(200,162,74,.07); font-size:10px; font-weight:600; white-space:nowrap; }
+.dashboard-professional .dashboard-status-patient_arrive { color:#a5d6c0; background:rgba(80,170,125,.09); border-color:rgba(80,170,125,.22); }
+.dashboard-professional .dashboard-status-en_consultation { color:#a9c9ea; background:rgba(100,160,220,.09); border-color:rgba(100,160,220,.22); }
+.dashboard-professional.dashboard-minimal .action-list { gap:12px; }
+.dashboard-professional.dashboard-minimal .action-list button { min-height:64px; border-radius:12px; padding:14px; text-align:left; }
+.dashboard-professional .dashboard-action-arrow { margin-left:auto; flex-shrink:0; opacity:.65; }
+.dashboard-professional .empty-state,.dashboard-professional .dashboard-loading { padding:32px 16px; color:var(--text-secondary); text-align:center; font-size:13px; }
+.dashboard-professional button:focus-visible { outline:2px solid var(--gold-primary); outline-offset:4px; }
+@media(max-width:1100px) { .dashboard-professional.dashboard-minimal .dashboard-grid { grid-template-columns:1fr; } }
+@media(max-width:680px) {
+ .dashboard-professional.dashboard-minimal .dashboard-header { align-items:flex-start; flex-direction:column; gap:18px; }
+ .dashboard-professional .dashboard-header-tools { flex-direction:row; align-items:center; justify-content:space-between; width:100%; }
+ .dashboard-professional.dashboard-minimal .kpi-grid { grid-template-columns:1fr; gap:12px; }
+ .dashboard-professional.dashboard-minimal .stat-card,.dashboard-professional.dashboard-minimal .panel { padding:20px; }
+ .dashboard-professional.dashboard-minimal .schedule-item { grid-template-columns:60px minmax(0,1fr); }
+ .dashboard-professional .dashboard-status { grid-column:2; justify-self:start; }
+}

@@ -584,7 +584,8 @@ class ChatbotSecurityTests(TestCase):
 
     @override_settings(OPENAI_API_KEY="test-key", CHATBOT_LLM_MODEL="test-model")
     @patch("chatbot.llm._post_openai_chat_completion")
-    def test_llm_cannot_bypass_medical_permissions(self, mock_completion):
+    @patch("chatbot.services._medical_tool_response", return_value=None)
+    def test_llm_cannot_bypass_medical_permissions(self, mock_medical_response, mock_completion):
         mock_completion.side_effect = [
             self.tool_call_response("get_patient_consultations", {"name": "Hamza", "fields": ["diagnosis"]}),
             self.final_llm_response("Acces refuse."),
@@ -1245,3 +1246,300 @@ class ChatbotSecurityTests(TestCase):
         second_request_payload = mock_completion.call_args_list[2].args[0]
         self.assertIn("Current patient under discussion", json.dumps(second_request_payload))
         self.assertIn("Hamza Mahassin", json.dumps(second_request_payload))
+
+    @override_settings(OPENAI_API_KEY="")
+    def test_consultation_search_keeps_patient_for_follow_up(self):
+        self.client.force_login(self.admin)
+
+        first_response = self.post_chatbot({"message": "consultations de Hamza"})
+        second_response = self.post_chatbot({"message": "toutes les consultations"})
+
+        self.assertEqual(first_response.status_code, 200)
+        self.assertEqual(second_response.status_code, 200)
+        self.assertIn("Consultations de Hamza Mahassin", first_response.json()["reply"])
+        self.assertIn("Consultations de Hamza Mahassin", second_response.json()["reply"])
+
+    def test_invalid_message_shapes_return_json_error(self):
+        self.client.force_login(self.admin)
+        for payload in ([], None, {"message": 12}, {"message": {}}, {"message": "x" * 4001}):
+            response = self.client.post(CHATBOT_URL, data=json.dumps(payload), content_type="application/json")
+            self.assertEqual(response.status_code, 400)
+            self.assertFalse(response.json()["success"])
+
+    @override_settings(OPENAI_API_KEY="")
+    def test_french_question_with_comment_reads_diagnosis(self):
+        self.client.force_login(self.admin)
+        response = self.post_chatbot({"message": "Comment trouver le diagnostic de Hamza ?"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["function"], "medical_tool_response")
+        self.assertIn("Diagnostic:", response.json()["reply"])
+
+    @override_settings(OPENAI_API_KEY="")
+    def test_history_survives_cache_clear_and_can_be_reset(self):
+        self.client.force_login(self.admin)
+        self.post_chatbot({"message": "consultations de Hamza"})
+        cache.clear()
+        history = self.client.get(CHATBOT_URL).json()["messages"]
+        self.assertEqual(len(history), 2)
+        self.assertIn("Hamza", history[0]["content"])
+        self.assertEqual(self.client.delete(CHATBOT_URL).status_code, 200)
+        self.assertEqual(self.client.get(CHATBOT_URL).json()["messages"], [])
+        response = self.post_chatbot({"message": "oui"})
+        self.assertEqual(response.json()["function"], "no_pending_action")
+
+    @override_settings(OPENAI_API_KEY="")
+    def test_history_is_not_shared_between_sessions(self):
+        self.client.force_login(self.admin)
+        self.post_chatbot({"message": "consultations de Hamza"})
+        other = Client()
+        other.force_login(self.admin)
+        self.assertEqual(other.get(CHATBOT_URL).json()["messages"], [])
+
+    def test_patient_switch_clears_previous_consultation(self):
+        from .context import remember_patient_context, remember_consultation_context, current_consultation
+        remember_patient_context(self.admin, "Patient A")
+        remember_consultation_context(self.admin, {"patient": "Patient A", "doctor": "Doctor A"})
+        remember_patient_context(self.admin, "Patient B")
+        self.assertEqual(current_consultation(self.admin), {})
+
+    @override_settings(OPENAI_API_KEY="")
+    @patch("chatbot.views.ChatbotLog.objects.create", side_effect=RuntimeError("audit unavailable"))
+    def test_log_failure_does_not_break_answer(self, mock_log):
+        self.client.force_login(self.admin)
+        response = self.post_chatbot({"message": "aide"})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["success"])
+
+    def test_consultation_results_are_not_silently_capped_at_ten(self):
+        from .tools import tool_get_patient_consultations
+        for index in range(12):
+            Consultation.objects.create(patient=self.hamza, medecin=self.doctor, date_consultation=timezone.now(), motif=f"Controle {index}")
+        result = tool_get_patient_consultations(self.admin, {"name": "Hamza"})
+        self.assertGreater(result["count"], 10)
+        self.assertEqual(result["count"], result["total"])
+        self.assertFalse(result["has_more"])
+
+    def test_available_rooms_excludes_booked_slot(self):
+        from .tools import tool_get_available_rooms
+        self.rendezvous.date_heure = timezone.now() - timedelta(minutes=5)
+        self.rendezvous.save(update_fields=["date_heure"])
+        result = tool_get_available_rooms(self.admin)
+        self.assertTrue(result["success"])
+        self.assertNotIn(self.room.nom, [room["name"] for room in result["rooms"]])
+
+    def test_history_requires_authentication(self):
+        self.assertEqual(self.client.get(CHATBOT_URL).status_code, 403)
+
+    @override_settings(OPENAI_API_KEY="")
+    def test_french_compound_medical_question_returns_both_fields(self):
+        self.client.force_login(self.admin)
+        response = self.post_chatbot({"message": "Quel est le diagnostic et le traitement de Hamza ?"})
+        self.assertIn("Stress", response.json()["reply"])
+        self.assertIn("Repos", response.json()["reply"])
+
+    @patch("chatbot.services.get_llm_fallback")
+    def test_screenshot_all_appointments_request(self, llm):
+        self.client.force_login(self.admin)
+        for message in ("DONNEZ TOUS LES RENDEZ VOUS", "Donnez tous les rendez-vous", "Afficher la liste des RDV"):
+            response = self.post_chatbot({"message": message})
+            self.assertEqual(response.json()["function"], "list_appointments")
+            self.assertEqual(response.json()["arguments"]["total"], 3)
+            self.assertIn(f"ID {self.hamza_rendezvous.id} |", response.json()["reply"])
+        llm.assert_not_called()
+
+    def test_screenshot_archives_follow_completion_and_ownership(self):
+        self.rendezvous.statut = RendezVous.STATUT_TERMINE
+        self.rendezvous.save(update_fields=["statut"])
+        self.other_rendezvous.statut = RendezVous.STATUT_TERMINE
+        self.other_rendezvous.save(update_fields=["statut"])
+        for user, count in ((self.admin, 2), (self.reception, 2), (self.doctor_user, 1)):
+            self.client.force_login(user)
+            response = self.post_chatbot({"message": "DONNEZ TOUS ARCHIVE"})
+            self.assertEqual(response.json()["function"], "list_archived_appointments")
+            self.assertEqual(response.json()["arguments"]["total"], count)
+            self.assertNotIn(f"ID {self.hamza_rendezvous.id} |", response.json()["reply"])
+            if user == self.doctor_user:
+                self.assertNotIn(f"ID {self.other_rendezvous.id} |", response.json()["reply"])
+
+    def test_list_request_preserves_patient_filter(self):
+        self.client.force_login(self.admin)
+        response = self.post_chatbot({"message": "Donnez tous les rendez-vous de Hamza"})
+        self.assertEqual(response.json()["arguments"]["total"], 1)
+        self.assertIn("Hamza", response.json()["reply"])
+
+    @override_settings(OPENAI_API_KEY="")
+    def test_doctor_appointment_request_is_not_misread_as_patient_search(self):
+        self.client.force_login(self.admin)
+        for message in (
+            "donnez rendez vous de medecin Alpha",
+            "donnez rendez vous de medcin Alpha",
+            "planning du Dr Alpha",
+        ):
+            with self.subTest(message=message):
+                response = self.post_chatbot({"message": message})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json()["function"], "doctor_appointments")
+                self.assertIn(f"ID {self.rendezvous.id} |", response.json()["reply"])
+
+    @override_settings(OPENAI_API_KEY="")
+    def test_all_medical_records_include_dates_and_respect_roles(self):
+        self.client.force_login(self.admin)
+        response = self.post_chatbot({"message": "donne tous les dossiers medicaux"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["function"], "medical_records_list")
+        self.assertIn("Hamza Mahassin", response.json()["reply"])
+        self.assertIn("Date de naissance : 1992-01-01", response.json()["reply"])
+        self.assertIn("Derniere consultation", response.json()["reply"])
+
+        self.client.force_login(self.reception)
+        denied = self.post_chatbot({"message": "donne tous les dossiers medicaux"})
+        self.assertFalse(denied.json()["success"])
+        self.assertIn("Acces refuse", denied.json()["reply"])
+
+    @override_settings(OPENAI_API_KEY="")
+    def test_named_medical_record_includes_full_consultation_history(self):
+        self.client.force_login(self.admin)
+        response = self.post_chatbot({"message": "donne le dossier medical de Hamza"})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Dossier medical de Hamza Mahassin", response.json()["reply"])
+        self.assertIn("Historique des consultations", response.json()["reply"])
+        self.assertIn("Consultation 1", response.json()["reply"])
+        self.assertIn("Diagnostic : Stress", response.json()["reply"])
+        self.assertIn("Traitement : Repos", response.json()["reply"])
+
+    @override_settings(OPENAI_API_KEY="")
+    def test_patient_visit_summary_shows_appointments_and_latest_attended_visit(self):
+        self.hamza_rendezvous.statut = RendezVous.STATUT_TERMINE
+        self.hamza_rendezvous.save(update_fields=["statut"])
+        self.client.force_login(self.reception)
+        response = self.post_chatbot({"message": "combien de fois Hamza est venu et c'est quand sa derniere visite"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["function"], "patient_visit_summary")
+        self.assertIn("Rendez-vous enregistres: 1", response.json()["reply"])
+        self.assertIn("Visites effectuees: 1", response.json()["reply"])
+        self.assertIn("Derniere visite:", response.json()["reply"])
+
+    @override_settings(OPENAI_API_KEY="")
+    def test_patient_appointment_list_and_count_queries_are_not_misread_as_names(self):
+        self.client.force_login(self.admin)
+        listing = self.post_chatbot({"message": "les patients qui il y a un rendez vous"})
+        self.assertEqual(listing.json()["function"], "patients_with_appointments")
+        self.assertIn("Hamza Mahassin", listing.json()["reply"])
+
+        count = self.post_chatbot({"message": "quombien des patient"})
+        self.assertEqual(count.json()["function"], "get_summary")
+        self.assertIn("patients", count.json()["reply"])
+
+    @override_settings(OPENAI_API_KEY="")
+    def test_common_command_typos_and_darija_aliases_are_understood(self):
+        self.client.force_login(self.admin)
+        appointments = self.post_chatbot({"message": "les patsiens li 3ndo randevou"})
+        self.assertEqual(appointments.json()["function"], "patients_with_appointments")
+        self.assertIn("Hamza Mahassin", appointments.json()["reply"])
+
+        records = self.post_chatbot({"message": "liste des dosier medicaux"})
+        self.assertEqual(records.json()["function"], "medical_records_list")
+
+        count = self.post_chatbot({"message": "combiens des patsiens"})
+        self.assertEqual(count.json()["function"], "get_summary")
+
+    @override_settings(OPENAI_API_KEY="")
+    def test_medical_clarification_keeps_original_question(self):
+        # The other patient's email contains the requested surname, as in the screenshot.
+        self.patient.email = "hamza@example.test"
+        self.patient.save(update_fields=["email"])
+        self.client.force_login(self.admin)
+        first = self.post_chatbot({"message": "donnez le diagnostic"})
+        self.assertEqual(first.json()["function"], "context_missing")
+        second = self.post_chatbot({"message": "DE HAMZA"})
+        self.assertEqual(second.json()["function"], "medical_tool_response")
+        self.assertIn("Stress", second.json()["reply"])
+        self.assertNotIn("Accessible", second.json()["reply"])
+        self.assertNotIn("Telephone", second.json()["reply"])
+        self.assertNotIn("CIN", second.json()["reply"])
+
+    @override_settings(OPENAI_API_KEY="")
+    def test_consultation_clarification_accepts_bare_name(self):
+        self.client.force_login(self.admin)
+        self.post_chatbot({"message": "toutes les consultations"})
+        response = self.post_chatbot({"message": "Hamza"})
+        self.assertIn("Consultations de Hamza", response.json()["reply"])
+
+    @override_settings(OPENAI_API_KEY="")
+    def test_medical_clarification_does_not_override_new_request_or_permissions(self):
+        self.client.force_login(self.admin)
+        self.post_chatbot({"message": "donnez le diagnostic"})
+        response = self.post_chatbot({"message": "donnez tous les rendez vous"})
+        self.assertEqual(response.json()["function"], "list_appointments")
+        self.client.force_login(self.reception)
+        self.post_chatbot({"message": "donnez le diagnostic"})
+        response = self.post_chatbot({"message": "de Hamza"})
+        self.assertFalse(response.json()["success"])
+        self.assertNotIn("Stress", response.json()["reply"])
+
+    @patch("chatbot.services.get_llm_fallback")
+    def test_greetings_never_search_patient_records(self, llm):
+        self.patient.email = "hi@example.test"
+        self.patient.save(update_fields=["email"])
+        self.client.force_login(self.admin)
+        for text in ("HI", "Hi!", "HELLO", "hey", "Bonjour", "salut"):
+            response = self.post_chatbot({"message": text})
+            self.assertEqual(response.json()["function"], "greeting")
+            self.assertNotIn("CIN", response.json()["reply"])
+            self.assertNotIn("Accessible", response.json()["reply"])
+        llm.assert_not_called()
+
+    @override_settings(OPENAI_API_KEY="")
+    def test_unrecognized_text_does_not_search_emails_implicitly(self):
+        self.patient.email = "randomwords@example.test"
+        self.patient.save(update_fields=["email"])
+        self.client.force_login(self.admin)
+        response = self.post_chatbot({"message": "randomwords"})
+        self.assertEqual(response.json()["function"], "clarification_needed")
+        self.assertNotIn("Accessible", response.json()["reply"])
+        self.assertNotIn("CIN", response.json()["reply"])
+
+    @override_settings(OPENAI_API_KEY="")
+    def test_french_request_matrix(self):
+        self.client.force_login(self.admin)
+        for message in (
+            "Pouvez-vous donner tous les rendez-vous ?",
+            "Bonjour, donnez tous les rendez-vous svp",
+            "Je voudrais voir tous les rendez-vous",
+            "Est-ce que vous pouvez afficher la liste des RDV ?",
+        ):
+            with self.subTest(message=message):
+                response = self.post_chatbot({"message": message})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json()["arguments"]["total"], 3)
+        for message in (
+            "Pouvez-vous donner le diagnostic de Hamza ?",
+            "Bonjour, quel est le diagnostic de Hamza ?",
+            "Je voudrais connaitre le diagnostic de Hamza svp",
+        ):
+            with self.subTest(message=message):
+                response = self.post_chatbot({"message": message})
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("Stress", response.json()["reply"])
+
+    def test_provider_malformed_responses_are_controlled(self):
+        from .llm import _assistant_message, LLMUnavailable
+        for payload in (None, [], {}, {"choices": [None]}, {"choices": [{"message": []}]}, {"choices": [{"message": {"content": 42}}]}, {"choices": [{"message": {"tool_calls": [None]}}]}):
+            with self.subTest(payload=payload):
+                with self.assertRaises(LLMUnavailable):
+                    _assistant_message(payload)
+
+    @override_settings(OPENAI_API_KEY="")
+    def test_ambiguous_medical_name_can_be_clarified(self):
+        other = Patient.objects.create(nom="Second", prenom="Hamza", date_naissance="1990-01-01", sexe="M", numero_identite="SECOND42")
+        Consultation.objects.create(patient=other, medecin=self.doctor, date_consultation=timezone.now(), motif="Other", diagnostic="Other diagnosis")
+        self.client.force_login(self.admin)
+        first = self.post_chatbot({"message": "diagnostic de Hamza"})
+        self.assertIn("Plusieurs patients", first.json()["reply"])
+        second = self.post_chatbot({"message": "Hamza Mahassin"})
+        self.assertIn("Stress", second.json()["reply"])
+        self.assertNotIn("Other diagnosis", second.json()["reply"])
+
+    def test_normalization_preserves_names_and_clinical_text(self):
+        from .language import normalize_request
+        self.assertEqual(normalize_request("Bonjour, creer un rendez-vous motif Suivi annuel"), "creer un rendez-vous motif Suivi annuel")

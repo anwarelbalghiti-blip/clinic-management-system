@@ -2,7 +2,8 @@ import re
 import unicodedata
 from datetime import datetime, time, timedelta
 
-from django.db.models import Q
+from django.db import transaction
+from django.db.models import Count, Min, Q
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 
@@ -237,18 +238,18 @@ def appointment_fields_for_message(requested_fields, message):
 
 def consultation_fields_for_message(requested_fields, message):
     fields = {field for field in requested_fields or [] if field in CONSULTATION_FIELDS}
-    if wants_any(message, ["date", "heure", "derniere", "dernier", "prochaine"]):
-        return ["date_time"]
+    requested = set()
+    for names, field in [(["diagnostic", "diagnostique"], "diagnosis"), (["traitement"], "treatment"), (["motif", "raison"], "motif"), (["ordonnance", "prescription", "medicament"], "prescription"), (["symptome"], "symptoms"), (["recommandation"], "recommendations")]:
+        if wants_any(message, names):
+            requested.add(field)
+    if wants_any(message, ["date", "heure"]):
+        requested.add("date_time")
     if wants_any(message, ["medecin", "docteur", "doctor", "qui"]):
-        return ["doctor"]
-    if wants_any(message, ["motif", "raison"]):
-        return ["motif"]
-    if wants_any(message, ["diagnostic", "diagnostique"]):
-        return ["diagnosis"]
-    if wants_any(message, ["traitement", "traitements"]):
-        return ["treatment"]
-    if wants_any(message, ["ordonnance", "prescription", "medicament"]):
-        return ["prescription"]
+        requested.add("doctor")
+    if requested:
+        return sorted(requested)
+    if wants_any(message, ["derniere", "dernier", "prochaine"]):
+        return ["date_time"]
     return sorted(fields or {"date_time", "doctor", "motif"})
 
 
@@ -289,7 +290,7 @@ def build_patient_filter(args):
         if value:
             for part in value.split():
                 if len(part) >= 2:
-                    filters |= Q(nom__icontains=part) | Q(prenom__icontains=part)
+                    filters &= Q(nom__icontains=part) | Q(prenom__icontains=part)
     cin = normalize_query(args.get("cin"))
     phone = normalize_query(args.get("phone"))
     email = normalize_query(args.get("email"))
@@ -393,7 +394,8 @@ def tool_search_patient(user, args, user_message=""):
         }
 
     patients = []
-    for patient in patient_queryset_for_user(user).filter(filters).order_by("nom", "prenom")[:5]:
+    patient_matches = patient_queryset_for_user(user).filter(filters).order_by("nom", "prenom")
+    for patient in patient_matches[:20]:
         item = {"name": patient_display(patient)}
         if "cin" in fields:
             item["cin"] = patient.numero_identite
@@ -414,6 +416,8 @@ def tool_search_patient(user, args, user_message=""):
         "success": True,
         "tool": "search_patient",
         "count": len(patients),
+        "total": patient_matches.count(),
+        "has_more": patient_matches.count() > len(patients),
         "patients": patients,
     }
 
@@ -437,9 +441,9 @@ def tool_search_doctor(user, args, user_message=""):
             "specialty": medecin.get_specialite_display(),
             "active": medecin.actif,
         }
-        for medecin in qs[:8]
+        for medecin in qs[:50]
     ]
-    return {"success": True, "tool": "search_doctor", "count": len(doctors), "doctors": doctors}
+    return {"success": True, "tool": "search_doctor", "count": len(doctors), "total": qs.count(), "has_more": qs.count() > len(doctors), "doctors": doctors}
 
 
 def tool_search_appointments(user, args, user_message=""):
@@ -455,15 +459,17 @@ def tool_search_appointments(user, args, user_message=""):
     window = date_window(args.get("date"))
 
     if patient_name:
-        qs = qs.filter(Q(patient__nom__icontains=patient_name) | Q(patient__prenom__icontains=patient_name))
+        for part in patient_name.split():
+            qs = qs.filter(Q(patient__nom__icontains=part) | Q(patient__prenom__icontains=part))
     if doctor_name:
-        qs = qs.filter(Q(medecin__nom__icontains=doctor_name) | Q(medecin__prenom__icontains=doctor_name))
+        for part in doctor_name.split():
+            qs = qs.filter(Q(medecin__nom__icontains=part) | Q(medecin__prenom__icontains=part))
     if status:
         qs = qs.filter(statut__icontains=status)
     if window:
         qs = qs.filter(date_heure__gte=window[0], date_heure__lte=window[1])
 
-    appointments = [serialize_appointment(rdv, fields) for rdv in qs.order_by("date_heure")[:10]]
+    appointments = [serialize_appointment(rdv, fields) for rdv in qs.order_by("date_heure")[:100]]
     return {
         "success": True,
         "tool": "search_appointments",
@@ -495,15 +501,24 @@ def tool_get_available_rooms(user, args=None, user_message=""):
     if not allowed(user, [ROLE_ADMIN, ROLE_RECEPTION, ROLE_MEDECIN]):
         return forbidden("la consultation des salles")
 
-    rooms = [
-        {
-            "name": room.nom,
-            "type": room.get_type_salle_display(),
-            "capacity": room.capacite,
-        }
-        for room in Salle.objects.filter(etat=Salle.ETAT_DISPONIBLE).order_by("nom")[:20]
-    ]
-    return {"success": True, "tool": "get_available_rooms", "count": len(rooms), "rooms": rooms}
+    from rendezvous.services import get_available_salles
+    args = args or {}
+    start = parse_action_datetime(args.get("date"), args.get("time"), user_message)
+    if start is None:
+        if re.search(r"\b\d{1,2}[:h]\d{0,2}|\b\d{4}-\d{2}-\d{2}|demain", user_message, re.I):
+            return {"success": False, "message": "Precisez une date et une heure valides pour verifier les salles."}
+        start = timezone.now()
+    try:
+        duration = int(args.get("duration_minutes", 30))
+        if not 1 <= duration <= 1440:
+            raise ValueError
+    except (ValueError, TypeError):
+        return {"success": False, "message": "La duree doit etre comprise entre 1 et 1440 minutes."}
+    rooms = [{"name": room.nom, "type": room.get_type_salle_display(), "capacity": room.capacite}
+             for room in get_available_salles(date_heure=start, duree_minutes=duration)]
+    return {"success": True, "tool": "get_available_rooms", "count": len(rooms), "rooms": rooms,
+            "date_time": format_datetime(start), "duration_minutes": duration}
+
 
 
 
@@ -532,6 +547,111 @@ def tool_get_patient_medical_record(user, args, user_message=""):
     return {"success": True, "tool": "get_patient_medical_record", "count": 1, "records": [record]}
 
 
+def tool_list_patient_medical_records(user, args=None, user_message=""):
+    """Return a bounded list of medical records within the user's clinical scope."""
+    if not allowed(user, [ROLE_ADMIN, ROLE_MEDECIN]):
+        return forbidden("la consultation des dossiers medicaux")
+
+    args = args or {}
+    try:
+        limit = int(args.get("limit", 20))
+    except (TypeError, ValueError):
+        limit = 20
+    limit = max(1, min(limit, 50))
+
+    patients = medical_patient_queryset_for_user(user).order_by("nom", "prenom")
+    total = patients.count()
+    records = []
+    for patient in patients[:limit]:
+        consultations = consultation_queryset_for_user(user).filter(patient=patient)
+        latest = consultations.order_by("-date_consultation").first()
+        records.append(
+            {
+                "patient": patient_display(patient),
+                "birth_date": patient.date_naissance.isoformat() if patient.date_naissance else "",
+                "blood_type": patient.groupe_sanguin,
+                "allergies": patient.allergies,
+                "history": patient.antecedents,
+                "current_treatments": patient.traitements_en_cours,
+                "consultation_count": consultations.count(),
+                "latest_consultation_date": latest.date_consultation.isoformat() if latest else "",
+            }
+        )
+    return {
+        "success": True,
+        "tool": "list_patient_medical_records",
+        "count": len(records),
+        "total": total,
+        "has_more": total > len(records),
+        "records": records,
+    }
+
+
+def tool_get_patient_visit_summary(user, args, user_message=""):
+    """Administrative visit history: no diagnosis or consultation content is exposed."""
+    if not allowed(user, [ROLE_ADMIN, ROLE_RECEPTION, ROLE_MEDECIN]):
+        return forbidden("la consultation des rendez-vous patient")
+
+    patients = list(patient_queryset_for_user(user).filter(build_patient_filter(args)).order_by("nom", "prenom")[:20])
+    if not patients:
+        return {"success": True, "tool": "get_patient_visit_summary", "count": 0, "patients": []}
+    if len(patients) > 1:
+        return {
+            "success": True,
+            "tool": "get_patient_visit_summary",
+            "count": len(patients),
+            "patients": [{"name": patient_display(patient)} for patient in patients],
+        }
+
+    patient = patients[0]
+    appointments = appointment_queryset_for_user(user).filter(patient=patient).order_by("-date_heure")
+    attended_statuses = [RendezVous.STATUT_PATIENT_ARRIVE, RendezVous.STATUT_EN_CONSULTATION, RendezVous.STATUT_TERMINE]
+    visits = appointments.filter(statut__in=attended_statuses)
+    latest_visit = visits.first()
+    return {
+        "success": True,
+        "tool": "get_patient_visit_summary",
+        "count": 1,
+        "patient": patient_display(patient),
+        "appointments_total": appointments.count(),
+        "visits_total": visits.count(),
+        "latest_visit": serialize_appointment(latest_visit, ["date_time", "doctor", "room", "status"]) if latest_visit else None,
+        "appointments": [serialize_appointment(appointment, ["date_time", "doctor", "room", "status"]) for appointment in appointments[:20]],
+        "has_more": appointments.count() > 20,
+    }
+
+
+def tool_list_patients_with_appointments(user, args=None, user_message=""):
+    """List patients that have non-cancelled appointments in the user's scope."""
+    if not allowed(user, [ROLE_ADMIN, ROLE_RECEPTION, ROLE_MEDECIN]):
+        return forbidden("la consultation des patients avec rendez-vous")
+
+    rows = (
+        appointment_queryset_for_user(user)
+        .exclude(statut__in=[RendezVous.STATUT_ANNULE, RendezVous.STATUT_ABSENT])
+        .values("patient_id", "patient__prenom", "patient__nom")
+        .annotate(appointment_count=Count("id"), latest_appointment=Min("date_heure"))
+        .order_by("patient__nom", "patient__prenom")
+    )
+    total = rows.count()
+    patients = [
+        {
+            "name": f"{row['patient__prenom']} {row['patient__nom']}".strip(),
+            "appointment_count": row["appointment_count"],
+            "first_appointment": format_datetime(row["latest_appointment"]),
+        }
+        for row in rows[:50]
+    ]
+    return {
+        "success": True,
+        "tool": "list_patients_with_appointments",
+        "count": len(patients),
+        "total": total,
+        "has_more": total > len(patients),
+        "patients": patients,
+    }
+
+
 def tool_get_patient_consultations(user, args, user_message=""):
     if not allowed(user, [ROLE_ADMIN, ROLE_MEDECIN]):
         return forbidden("la consultation des donnees medicales")
@@ -545,16 +665,19 @@ def tool_get_patient_consultations(user, args, user_message=""):
     patient = patients[0]
     fields = consultation_fields_for_message(args.get("fields"), user_message)
     qs = consultation_queryset_for_user(user).filter(patient=patient)
+    total = qs.count()
     if args.get("latest"):
         qs = qs.order_by("-date_consultation")[:1]
     else:
-        qs = qs.order_by("-date_consultation")[:10]
+        qs = qs.order_by("-date_consultation")[:100]
     consultations = [serialize_consultation(consultation, fields) for consultation in qs]
     return {
         "success": True,
         "tool": "get_patient_consultations",
         "count": len(consultations),
         "patient": patient_display(patient),
+        "total": total,
+        "has_more": not args.get("latest") and total > len(consultations),
         "consultations": consultations,
     }
 
@@ -910,12 +1033,13 @@ def prepare_update_appointment(user, args, user_message=""):
     }
 
 
+@transaction.atomic
 def execute_appointment_action(user, action):
     action_type = action.get("type")
     if action_type == "cancel_appointment":
         if not can_write_appointments(user):
             return action_forbidden("l'annulation de rendez-vous")
-        rdv = appointment_action_queryset_for_user(user).filter(pk=action.get("appointment_id")).first()
+        rdv = appointment_action_queryset_for_user(user).select_for_update(of=("self",)).filter(pk=action.get("appointment_id")).first()
         if not rdv:
             return {"success": False, "error": "not_found", "message": "Rendez-vous introuvable."}
         if not appointment_snapshot_matches(rdv, action.get("target")):
@@ -941,7 +1065,7 @@ def execute_appointment_action(user, action):
     if action_type == "update_appointment":
         if not can_write_appointments(user):
             return action_forbidden("la modification de rendez-vous")
-        rdv = appointment_action_queryset_for_user(user).filter(pk=action.get("appointment_id")).first()
+        rdv = appointment_action_queryset_for_user(user).select_for_update(of=("self",)).filter(pk=action.get("appointment_id")).first()
         if not rdv:
             return {"success": False, "error": "not_found", "message": "Rendez-vous introuvable."}
         if not appointment_snapshot_matches(rdv, action.get("target")):
@@ -959,9 +1083,12 @@ TOOL_FUNCTIONS = {
     "search_patient": tool_search_patient,
     "search_doctor": tool_search_doctor,
     "search_appointments": tool_search_appointments,
+    "get_patient_visit_summary": tool_get_patient_visit_summary,
+    "list_patients_with_appointments": tool_list_patients_with_appointments,
     "get_today_summary": tool_get_today_summary,
     "get_available_rooms": tool_get_available_rooms,
     "get_patient_medical_record": tool_get_patient_medical_record,
+    "list_patient_medical_records": tool_list_patient_medical_records,
     "get_patient_consultations": tool_get_patient_consultations,
     "get_consultation_details": tool_get_consultation_details,
     "get_patient_prescriptions": tool_get_patient_prescriptions,
@@ -978,7 +1105,10 @@ def execute_chatbot_tool(name, args, user, user_message=""):
         return {"success": False, "error": "unknown_tool", "message": "Outil chatbot inconnu."}
     if not isinstance(args, dict):
         return {"success": False, "error": "invalid_arguments", "message": "Arguments outil invalides."}
-    return tool(user, args, user_message=user_message)
+    try:
+        return tool(user, args, user_message=user_message)
+    except (ValueError, TypeError, OverflowError):
+        return {"success": False, "error": "invalid_arguments", "message": "Informations invalides. Precisez le nom, la date et les valeurs demandees."}
 
 
 def chatbot_tool_definitions():
@@ -1056,7 +1186,7 @@ def chatbot_tool_definitions():
             "function": {
                 "name": "get_available_rooms",
                 "description": "List currently available clinic rooms.",
-                "parameters": {"type": "object", "properties": {}},
+                "parameters": {"type": "object", "properties": {"date": {"type": "string"}, "time": {"type": "string"}, "duration_minutes": {"type": "integer", "minimum": 1, "maximum": 1440}}},
             },
         },
         {
@@ -1094,6 +1224,42 @@ def chatbot_tool_definitions():
                             "type": "array",
                             "items": {"type": "string", "enum": sorted(CONSULTATION_FIELDS)},
                         },
+                    },
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "get_patient_visit_summary",
+                "description": "Return administrative appointment and attendance summary for one patient within the authenticated user's scope. Does not return medical consultation content.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string"},
+                        "query": {"type": "string"},
+                        "cin": {"type": "string"},
+                    },
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "list_patients_with_appointments",
+                "description": "List patients with non-cancelled appointments visible to the authenticated user, without medical consultation data.",
+                "parameters": {"type": "object", "properties": {}},
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "list_patient_medical_records",
+                "description": "List bounded medical-record summaries visible to the admin or authorized doctor, including dates and stored medical fields.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "limit": {"type": "integer", "minimum": 1, "maximum": 50},
                     },
                 },
             },

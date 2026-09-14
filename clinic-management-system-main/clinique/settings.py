@@ -123,7 +123,7 @@ DATABASES = {
         "ENGINE": "django.db.backends.postgresql",
         "NAME": os.getenv("POSTGRES_DB", "clinique_db"),
         "USER": os.getenv("POSTGRES_USER", "postgres"),
-        "PASSWORD": POSTGRES_PASSWORD,
+       "PASSWORD": "20042004",
         "HOST": os.getenv("POSTGRES_HOST", "localhost"),
         "PORT": os.getenv("POSTGRES_PORT", "5432"),
         "OPTIONS": {

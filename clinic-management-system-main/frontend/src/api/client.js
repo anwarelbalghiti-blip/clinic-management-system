@@ -1,4 +1,4 @@
-const configuredApiUrl = import.meta.env.VITE_API_URL?.replace(/\/$/, "");
+const configuredApiUrl = import.meta.env?.VITE_API_URL?.replace(/\/$/, "");
 const API_HOST = window.location.hostname === "localhost" ? "localhost" : "127.0.0.1";
 const API_URL = configuredApiUrl || `http://${API_HOST}:8000/api`;
 
@@ -122,6 +122,8 @@ export const api = {
     remove: (id) => request(`/consultations/${id}/`, { method: "DELETE" }),
   },
   chatbot: {
+    history: () => request("/chatbot/"),
+    clear: () => request("/chatbot/", { method: "DELETE" }),
     send: (message) => request("/chatbot/", { method: "POST", body: JSON.stringify({ message }) }),
   },
 };

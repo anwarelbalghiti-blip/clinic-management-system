@@ -1,5 +1,7 @@
+import difflib
 import re
 import unicodedata
+import logging
 from datetime import datetime, time, timedelta
 
 from django.db.models import Q
@@ -14,6 +16,8 @@ from salles.models import Salle
 
 from .context import (
     append_conversation_turn,
+    get_conversation_context,
+    save_conversation_context,
     clear_pending_action,
     current_consultation,
     current_patient_name,
@@ -23,6 +27,7 @@ from .context import (
     set_pending_action,
 )
 from .llm import LLMUnavailable, generate_llm_reply
+from .language import normalize_request
 from .tools import execute_appointment_action, execute_chatbot_tool
 
 
@@ -32,9 +37,10 @@ ROLE_MEDECIN = ProfilUtilisateur.ROLE_MEDECIN
 ROLE_RECEPTION = ProfilUtilisateur.ROLE_RECEPTION
 
 STOP_WORDS = {
+    "donner", "consulter", "obtenir", "afficher", "lister", "liste",
     "je", "j", "veux", "voudrais", "besoin", "svp", "stp", "merci", "donne", "moi",
     "montre", "affiche", "voir", "trouve", "trouver", "cherche", "chercher", "recherche",
-    "sur", "de", "du", "des", "le", "la", "les", "un", "une", "a", "au", "aux", "avec",
+    "sur", "de", "du", "des", "le", "la", "les", "un", "une", "a", "au", "aux", "avec", "tout", "tous", "toute", "toutes",
     "pour", "dans", "patient", "patients", "medecin", "medecins", "docteur", "doctor",
     "dr", "rendez", "vous", "rendezvous", "rdv", "planning", "consultation", "consultations",
     "salle", "salles", "cin",
@@ -49,11 +55,30 @@ PRECISE_QUERY_STOP_WORDS = STOP_WORDS | {
     "consultation", "consultations", "derniere", "dernier", "fait", "faite", "motif",
     "raison", "diagnostic", "traitement", "ordonnance", "prescription",
     "quel", "quelle", "quels", "quelles", "qui", "est", "sont", "etait", "ete",
-    "dossier", "medical", "medicaux",
+    "dossier", "medical", "medicaux", "comment", "trouver", "peux", "pouvez", "vous", "tu", "il", "elle", "a", "eu", "avoir", "connaitre",
+    "combien", "fois", "visite", "visites", "venu", "venue", "vient", "derniere", "dernier", "quand", "passage",
 }
 
 CONFIRM_WORDS = {"oui", "yes", "confirm", "confirme", "confirmer", "ok", "daccord", "d'accord"}
 CANCEL_WORDS = {"non", "no", "annule", "annuler", "stop", "abandonne"}
+
+# Only command vocabulary is corrected.  Patient and doctor names are deliberately
+# left untouched: silently rewriting an identity would be unsafe in a clinic app.
+INTENT_WORD_CORRECTIONS = {
+    "medcin": "medecin", "medecine": "medecin", "docteur": "docteur",
+    "randevou": "rendezvous", "randezvous": "rendezvous", "rondvou": "rendezvous",
+    "rondv": "rdv", "rendezvou": "rendezvous", "rendezvous": "rendezvous",
+    "patsien": "patient", "patiant": "patient", "patiens": "patients",
+    "dosier": "dossier", "dossie": "dossier", "consultion": "consultation",
+    "consutation": "consultation", "salle": "salle", "sal": "salle",
+    "quombien": "combien", "combiens": "combien", "3ndo": "ont", "3ndou": "ont",
+}
+INTENT_WORDS = tuple({
+    "patient", "patients", "medecin", "docteur", "rendezvous", "rdv", "planning",
+    "dossier", "consultation", "consultations", "salle", "salles", "disponible",
+    "combien", "diagnostic", "traitement", "ordonnance", "allergies", "annuler",
+    "creer", "modifier", "resume",
+})
 
 
 def _role(user):
@@ -93,6 +118,19 @@ def _normalize(text):
     }
     for src, dst in replacements.items():
         text = text.replace(src, dst)
+    # Correct only known assistant-command vocabulary. Names never go through
+    # fuzzy correction, so an identity is never guessed or silently changed.
+    def correct_word(match):
+        word = match.group(0)
+        replacement = INTENT_WORD_CORRECTIONS.get(word)
+        if replacement:
+            return replacement
+        if len(word) < 5:
+            return word
+        candidate = difflib.get_close_matches(word, INTENT_WORDS, n=1, cutoff=0.84)
+        return candidate[0] if candidate else word
+
+    text = re.sub(r"\b[a-z0-9]+\b", correct_word, text)
     return re.sub(r"\s+", " ", text).strip()
 
 
@@ -130,12 +168,12 @@ def _has_context_reference(message):
 
 
 def _is_confirmation(clean):
-    normalized = clean.replace("'", "")
+    normalized = clean.replace("'", "").strip(" !?.")
     return normalized in CONFIRM_WORDS
 
 
 def _is_refusal(clean):
-    normalized = clean.replace("'", "")
+    normalized = clean.replace("'", "").strip(" !?.")
     return normalized in CANCEL_WORDS
 
 
@@ -151,7 +189,10 @@ def _extract_date(message):
 
     iso = re.search(r"\b(20\d{2}-\d{2}-\d{2})\b", message or "")
     if iso:
-        return parse_date(iso.group(1))
+        try:
+            return parse_date(iso.group(1))
+        except ValueError:
+            return None
 
     fr = re.search(r"\b(\d{1,2})/(\d{1,2})/(20\d{2})\b", message or "")
     if fr:
@@ -303,20 +344,16 @@ def search_rendezvous(user, query=None, requested_date=None):
     return {"success": True, "function": "search_rendezvous", "reply": _format_rdv(qs.order_by("date_heure")), "arguments": {"query": query, "date": requested_date.isoformat() if requested_date else ""}}
 
 
-def get_available_rooms(user):
-    if not _allowed(user, [ROLE_ADMIN, ROLE_RECEPTION, ROLE_MEDECIN]):
-        return _forbidden("la consultation des salles")
-    qs = Salle.objects.filter(etat=Salle.ETAT_DISPONIBLE).order_by("nom")[:20]
-    if not qs:
-        reply = "Aucune salle disponible actuellement."
-    else:
-        lines = ["Salles disponibles:"]
-        for s in qs:
-            lines.append(f"- {s.nom} | {s.get_type_salle_display()} | capacite {s.capacite}")
-        reply = "\n".join(lines)
-    return {"success": True, "function": "get_available_rooms", "reply": reply, "arguments": {}}
-
-
+def get_available_rooms(user, message=""):
+    result = execute_chatbot_tool("get_available_rooms", {}, user, user_message=message)
+    if not result.get("success"):
+        return {"success": False, "function": "get_available_rooms", "reply": result.get("message", "Recherche impossible."), "arguments": {}}
+    moment = result["date_time"]
+    lines = [f"Salles disponibles le {moment['date']} a {moment['time']} pour {result['duration_minutes']} minutes:"]
+    lines.extend(f"- {room['name']} | {room['type']} | capacite {room['capacity']}" for room in result["rooms"])
+    if not result["rooms"]:
+        lines.append("Aucune salle disponible sur ce creneau.")
+    return {"success": True, "function": "get_available_rooms", "reply": "\n".join(lines), "arguments": {}}
 
 
 def cancel_appointment(user, rendezvous_id, confirmed=False):
@@ -366,7 +403,10 @@ def get_help(user):
 def get_llm_fallback(user, message):
     try:
         return generate_llm_reply(user, message)
-    except LLMUnavailable:
+    except LLMUnavailable as exc:
+        # The rule-based assistant remains available when the optional LLM is
+        # unavailable, but the reason must stay observable to operators.
+        logging.getLogger(__name__).warning("Chatbot LLM fallback unavailable: %s", exc)
         return None
 
 
@@ -678,6 +718,95 @@ def _precise_patient_tool_response(user, text, clean):
     }
 
 
+def _patient_visit_summary_response(user, text, clean):
+    asks_visit_summary = _has(clean, "combien", "fois", "visite", "venu", "venue", "dernier passage", "derniere visite")
+    if not asks_visit_summary:
+        return None
+    patient_name = _extract_precise_entity_query(text)
+    if not patient_name and _has_context_reference(text):
+        patient_name = current_patient_name(user)
+    if not patient_name:
+        return {
+            "success": False,
+            "function": "context_missing",
+            "reply": "Precisez le nom du patient pour consulter ses rendez-vous et ses visites.",
+            "arguments": {},
+        }
+    result = execute_chatbot_tool("get_patient_visit_summary", {"name": patient_name}, user, user_message=text)
+    if not result.get("success"):
+        return {
+            "success": False,
+            "function": result.get("error", "visit_summary_error"),
+            "reply": result.get("message", "Recherche impossible."),
+            "arguments": {"tool": "get_patient_visit_summary"},
+        }
+    if result.get("count") == 0:
+        reply = "Aucun patient accessible trouve avec cette recherche."
+    elif result.get("count") > 1:
+        reply = "Plusieurs patients trouves: " + ", ".join(item.get("name", "Patient") for item in result.get("patients", [])) + ". Precisez le patient."
+    else:
+        latest = result.get("latest_visit")
+        latest_text = _appointment_datetime_text(latest) if latest else "aucune visite enregistree"
+        lines = [
+            f"Suivi des rendez-vous de {result.get('patient')}:",
+            f"- Rendez-vous enregistres: {result.get('appointments_total', 0)}",
+            f"- Visites effectuees: {result.get('visits_total', 0)}",
+            f"- Derniere visite: {latest_text}",
+            "- Rendez-vous:",
+        ]
+        for appointment in result.get("appointments", []):
+            details = [_appointment_datetime_text(appointment), appointment.get("doctor") or "Medecin non renseigne"]
+            if appointment.get("room"):
+                details.append(f"Salle: {appointment['room']}")
+            if appointment.get("status"):
+                details.append(appointment["status"])
+            lines.append("  - " + " | ".join(details))
+        if result.get("has_more"):
+            lines.append("Affichage des 20 derniers rendez-vous. Precisez une periode pour affiner.")
+        reply = "\n".join(lines)
+    return {
+        "success": True,
+        "function": "patient_visit_summary",
+        "reply": reply,
+        "arguments": {"tool": "get_patient_visit_summary"},
+    }
+
+
+def _patients_with_appointments_response(user, clean):
+    is_patient_appointment_list = _has(clean, "patient", "patients") and _has(clean, "rendez", "rdv") and (
+        _has(clean, "tous", "liste", "lister", "affiche", "donne", "montre", "qui", "ont", "avec", "ya", "kayn")
+    )
+    if not is_patient_appointment_list:
+        return None
+    result = execute_chatbot_tool("list_patients_with_appointments", {}, user)
+    if not result.get("success"):
+        return {
+            "success": False,
+            "function": result.get("error", "patient_appointment_list_error"),
+            "reply": result.get("message", "Recherche impossible."),
+            "arguments": {"tool": "list_patients_with_appointments"},
+        }
+    patients = result.get("patients") or []
+    if not patients:
+        reply = "Aucun patient avec rendez-vous accessible."
+    else:
+        lines = [f"Patients avec rendez-vous : {result.get('total', len(patients))} resultat(s)."]
+        for patient in patients:
+            first = patient.get("first_appointment") or {}
+            date = first.get("date") if isinstance(first, dict) else ""
+            hour = first.get("time") if isinstance(first, dict) else ""
+            lines.append(f"- {patient.get('name')} | {patient.get('appointment_count')} rendez-vous | Premier rendez-vous: {date} {hour}".rstrip())
+        if result.get("has_more"):
+            lines.append(f"Affichage des {result.get('count')} premiers patients sur {result.get('total')}.")
+        reply = "\n".join(lines)
+    return {
+        "success": True,
+        "function": "patients_with_appointments",
+        "reply": reply,
+        "arguments": {"tool": "list_patients_with_appointments"},
+    }
+
+
 def _format_medical_value(value):
     return value if value not in ("", None) else "Cette information n'est pas disponible dans le dossier."
 
@@ -715,8 +844,13 @@ def _format_consultation_tool_result(result, intent):
             if item.get("motif"):
                 details.append(f"Motif: {item['motif']}")
             lines.append("- " + " | ".join(details))
+        if result.get("has_more"):
+            lines.append(f"Affichage de {len(consultations)} sur {result['total']} consultations. Precisez une recherche pour affiner les resultats.")
         return "\n".join(lines), remember_summary
 
+    if intent == "details":
+        labels = {"diagnosis": "Diagnostic", "treatment": "Traitement", "motif": "Motif", "symptoms": "Symptomes", "recommendations": "Recommandations"}
+        return "\n".join(f"{label}: {_format_medical_value(consultation[field])}" for field, label in labels.items() if field in consultation), remember_summary
     if intent == "date":
         return f"Derniere consultation de {patient}: {_appointment_datetime_text(consultation)}.", remember_summary
     if intent == "doctor":
@@ -777,6 +911,62 @@ def _format_medical_record_tool_result(result):
     return "\n".join(lines)
 
 
+def _format_medical_records_list(result):
+    if not result.get("success"):
+        return result.get("message", "Consultation des dossiers impossible.")
+    records = result.get("records") or []
+    if not records:
+        return "Aucun dossier medical accessible."
+
+    lines = [f"Dossiers medicaux accessibles : {result.get('total', len(records))} resultat(s)."]
+    for record in records:
+        lines.extend(
+            [
+                f"\n{record.get('patient', 'Patient')}",
+                f"- Date de naissance : {_format_medical_value(record.get('birth_date'))}",
+                f"- Groupe sanguin : {_format_medical_value(record.get('blood_type'))}",
+                f"- Allergies : {_format_medical_value(record.get('allergies'))}",
+                f"- Antecedents : {_format_medical_value(record.get('history'))}",
+                f"- Traitements en cours : {_format_medical_value(record.get('current_treatments'))}",
+                f"- Consultations : {record.get('consultation_count', 0)} | Derniere consultation : {_format_medical_value(record.get('latest_consultation_date'))}",
+            ]
+        )
+    if result.get("has_more"):
+        lines.append(f"\nAffichage des {result.get('count', len(records))} premiers dossiers sur {result.get('total')}. Precisez un nom pour affiner.")
+    return "\n".join(lines)
+
+
+def _format_complete_medical_record(record_result, consultations_result):
+    """Format one patient's stored record together with the full consultation history."""
+    summary = _format_medical_record_tool_result(record_result)
+    if record_result.get("count") != 1 or not consultations_result.get("success"):
+        return summary
+
+    consultations = consultations_result.get("consultations") or []
+    if not consultations:
+        return f"{summary}\n\nHistorique des consultations : aucune consultation enregistree."
+
+    lines = [summary, f"\nHistorique des consultations : {consultations_result.get('total', len(consultations))} consultation(s)."]
+    labels = [
+        ("doctor", "Medecin"),
+        ("motif", "Motif"),
+        ("symptoms", "Symptomes"),
+        ("clinical_exam", "Compte rendu"),
+        ("diagnosis", "Diagnostic"),
+        ("treatment", "Traitement"),
+        ("recommendations", "Recommandations"),
+        ("next_control", "Prochain controle"),
+    ]
+    for index, consultation in enumerate(consultations, start=1):
+        lines.append(f"\nConsultation {index} - {_appointment_datetime_text(consultation)}")
+        for key, label in labels:
+            if key in consultation:
+                lines.append(f"- {label} : {_format_medical_value(consultation.get(key))}")
+    if consultations_result.get("has_more"):
+        lines.append(f"\nAffichage des {len(consultations)} premieres consultations sur {consultations_result.get('total')}. ")
+    return "\n".join(lines)
+
+
 def current_consultation_name(result):
     consultation = result.get("consultations", [{}])[0] if result.get("consultations") else {}
     return consultation.get("patient", "")
@@ -806,13 +996,31 @@ def _medical_tool_response(user, text, clean):
         if not consultation_context or not _has(clean, "qui", "motif", "raison", "medecin", "docteur", "doctor"):
             return None
 
+    intent = _medical_intent(clean)
+    all_records_request = intent == "medical_record" and bool(
+        re.search(r"\b(tous|toutes|liste|lister)\b", clean)
+        or "dossiers patients" in clean
+        or "tous les dossiers" in clean
+    )
+    if all_records_request:
+        result = execute_chatbot_tool("list_patient_medical_records", {}, user, user_message=text)
+        return {
+            "success": bool(result.get("success")),
+            "function": "medical_records_list" if result.get("success") else result.get("error", "medical_tool_error"),
+            "reply": _format_medical_records_list(result),
+            "arguments": {"tool": "list_patient_medical_records"},
+        }
+
     entity_query = _extract_precise_entity_query(text)
     if not entity_query and _has_context_reference(text):
         entity_query = current_patient_name(user)
     if not entity_query:
         consultation_context = current_consultation(user)
-        entity_query = consultation_context.get("patient") or current_patient_name(user)
+        entity_query = current_patient_name(user) or consultation_context.get("patient")
     if not entity_query:
+        context = get_conversation_context(user)
+        context["pending_medical_question"] = text
+        save_conversation_context(user, context)
         return {
             "success": False,
             "function": "context_missing",
@@ -820,7 +1028,8 @@ def _medical_tool_response(user, text, clean):
             "arguments": {},
         }
 
-    intent = _medical_intent(clean)
+    requested_details = [field for word, field in (("diagnostic", "diagnosis"), ("traitement", "treatment"), ("motif", "motif"), ("symptome", "symptoms"), ("recommandation", "recommendations")) if word in clean]
+    intent = "details" if len(requested_details) > 1 else intent
     if intent == "medical_record":
         result = execute_chatbot_tool(
             "get_patient_medical_record",
@@ -830,14 +1039,31 @@ def _medical_tool_response(user, text, clean):
         )
         if result.get("success") and result.get("count") == 1:
             remember_patient_context(user, result.get("records", [{}])[0].get("patient"))
+        consultations_result = {"success": False}
+        if result.get("success") and result.get("count") == 1:
+            consultations_result = execute_chatbot_tool(
+                "get_patient_consultations",
+                {
+                    "name": entity_query,
+                    "latest": False,
+                    "fields": [
+                        "date_time", "doctor", "motif", "symptoms", "clinical_exam",
+                        "diagnosis", "treatment", "recommendations", "next_control",
+                    ],
+                },
+                user,
+                user_message=text,
+            )
         return {
             "success": bool(result.get("success")),
             "function": "medical_tool_response" if result.get("success") else result.get("error", "medical_tool_error"),
-            "reply": _format_medical_record_tool_result(result),
+            "reply": _format_complete_medical_record(result, consultations_result),
             "arguments": {"tool": "get_patient_medical_record", "intent": intent},
         }
 
     fields = ["date_time", "doctor", "motif"]
+    if intent == "details":
+        fields = requested_details
     if intent == "date":
         fields = ["date_time"]
     elif intent == "doctor":
@@ -857,6 +1083,12 @@ def _medical_tool_response(user, text, clean):
         user,
         user_message=text,
     )
+    if result.get("patients") and result.get("count", 0) > 1:
+        context = get_conversation_context(user)
+        question = {"list": "consultations", "date": "date derniere consultation", "doctor": "medecin consultation", "motif": "motif consultation", "diagnosis": "diagnostic", "treatment": "traitement", "prescription": "ordonnance"}.get(intent, "diagnostic et traitement")
+        context["pending_medical_question"] = question
+        save_conversation_context(user, context)
+
     if not result.get("success"):
         return {
             "success": False,
@@ -865,6 +1097,7 @@ def _medical_tool_response(user, text, clean):
             "arguments": {"tool": "get_patient_consultations", "intent": intent},
         }
 
+    remember_patient_context(user, result.get("patient"))
     formatted = _format_consultation_tool_result(result, intent)
     if isinstance(formatted, tuple):
         reply, consultation_summary = formatted
@@ -886,13 +1119,41 @@ def _handle_rule_based_message(user, text, clean, query, requested_date):
     if medical_result:
         return medical_result
 
+    if _has(clean, "combien") and _has(clean, "patient", "patients"):
+        return get_summary(user)
+
+    patients_with_appointments = _patients_with_appointments_response(user, clean)
+    if patients_with_appointments:
+        return patients_with_appointments
+
+    visit_summary = _patient_visit_summary_response(user, text, clean)
+    if visit_summary:
+        return visit_summary
+
+    # A request such as "les rendez-vous du medecin Saad" must be resolved
+    # against appointment doctors, never as a search for a patient named Saad.
+    is_appointment_request = _has(clean, "rendez", "rdv", "planning", "creneau", "programme")
+    is_doctor_request = _has(clean, "medecin", "docteur", "doctor") or bool(re.search(r"\bdr\.?\s+", clean))
+    if is_appointment_request and is_doctor_request:
+        doctor_query = _extract_precise_entity_query(text)
+        if not doctor_query:
+            return {
+                "success": False,
+                "function": "doctor_name_missing",
+                "reply": "Precisez le nom du medecin pour afficher ses rendez-vous.",
+                "arguments": {},
+            }
+        result = search_rendezvous(user, query=doctor_query, requested_date=requested_date)
+        result["function"] = "doctor_appointments"
+        return result
+
     precise_result = _precise_patient_tool_response(user, text, clean)
     if precise_result:
         return precise_result
 
 
     if _has(clean, "salle", "bloc", "urgence", "imagerie"):
-        return get_available_rooms(user)
+        return get_available_rooms(user, text)
 
     if _has(clean, "resume", "stat", "activite", "dashboard", "combien"):
         return get_summary(user)
@@ -910,54 +1171,114 @@ def _handle_rule_based_message(user, text, clean, query, requested_date):
     if _has(clean, "patient", "cin", "malade", "dossier"):
         return search_patient(user, query)
 
-    free_query = query or text
-    patient_result = search_patient(user, free_query)
-    if "Aucun patient" not in patient_result["reply"]:
-        return patient_result
+    return {"success": False, "function": "clarification_needed", "reply": "Que souhaitez-vous rechercher ? Precisez par exemple : chercher patient Hamza, planning aujourd'hui, ou consultations de Hamza.", "arguments": {}}
 
-    if _role(user) in [ROLE_ADMIN, ROLE_RECEPTION]:
-        medecin_result = search_medecin(user, free_query)
-        if "Aucun medecin" not in medecin_result["reply"]:
-            return medecin_result
 
-    rdv_result = search_rendezvous(user, query=free_query, requested_date=requested_date)
-    if "Aucun rendez-vous" not in rdv_result["reply"]:
-        return rdv_result
-
-    return {"success": True, "function": "not_found", "reply": "Je n'ai rien trouve. Essayez avec nom patient, CIN, medecin, date ou ecrivez: aide.", "arguments": {"query": free_query}}
+def _appointment_list_response(user, clean, requested_date):
+    """Recognize explicit collection requests before patient lookup or the LLM."""
+    words = set(re.findall(r"[a-z0-9]+", clean))
+    archived = bool(words & {"archive", "archives", "termine", "termines"})
+    appointment = bool(re.search(r"\brendez\s+vous\b|\brdv\b|\brendezvous\b", clean))
+    listing = bool(words & {"tous", "tout", "toutes", "liste", "lister"})
+    if not (archived or (appointment and listing)):
+        return None
+    if not _allowed(user, [ROLE_ADMIN, ROLE_RECEPTION, ROLE_MEDECIN]):
+        return _forbidden("la consultation des rendez-vous")
+    ignored = STOP_WORDS | {"donnez", "affichez", "montrez", "liste", "lister", "afficher", "consulter", "obtenir", "archive", "archives", "termine", "termines", "mes", "nos", "les", "ensemble", "rendez", "vous"}
+    remainder = [word for word in re.findall(r"[a-z0-9]+", clean) if word not in ignored]
+    # Let the normal date parser handle dated requests without treating the date as a name.
+    if requested_date:
+        remainder = [word for word in remainder if not word.isdigit() and word not in {"aujourd", "hui", "demain", "apres"}]
+    qs = _rdv_queryset_for_user(user)
+    if archived:
+        qs = qs.filter(statut=RendezVous.STATUT_TERMINE)
+    if requested_date:
+        qs = qs.filter(date_heure__date=requested_date)
+    for word in remainder:
+        qs = qs.filter(Q(patient__nom__icontains=word) | Q(patient__prenom__icontains=word) | Q(patient__numero_identite__icontains=word) | Q(medecin__nom__icontains=word) | Q(medecin__prenom__icontains=word))
+    total = qs.count()
+    title = "Rendez-vous archives" if archived else "Rendez-vous"
+    rows = list(qs.order_by("date_heure", "pk")[:100])
+    lines = [f"{title}: {total} resultat(s)."]
+    for rdv in rows:
+        lines.append(f"- ID {rdv.id} | {_dt(rdv.date_heure)} | Patient: {rdv.patient} | Medecin: {rdv.medecin} | Salle: {rdv.salle or 'Sans salle'} | {rdv.get_statut_display()}")
+    if total > len(rows):
+        lines.append(f"Affichage des {len(rows)} premiers sur {total}. Precisez une date ou un patient pour affiner.")
+    if not total:
+        lines.append("Aucun rendez-vous archive correspondant." if archived else "Aucun rendez-vous correspondant.")
+    return {"success": True, "function": "list_archived_appointments" if archived else "list_appointments", "reply": "\n".join(lines), "arguments": {"total": total, "returned": len(rows), "archived": archived}}
 
 
 def handle_chat_message(user, message):
-    text = (message or "").strip()
+    text = normalize_request(message or "")
     clean = _normalize(text)
     query = _extract_query(text)
     requested_date = _extract_date(text)
 
-    if not text:
-        result = {"success": False, "function": "empty_message", "reply": "Ecrivez votre recherche.", "arguments": {}}
-        append_conversation_turn(user, text, result["reply"])
+    if clean.strip(" !?.") in {"bonjour", "salut", "bonsoir", "coucou", "hello", "hi", "hey", "merci", "merci beaucoup"}:
+        result = {"success": True, "function": "greeting", "reply": "Bonjour. Je peux rechercher un patient, consulter le planning ou preparer un rendez-vous. Precisez votre demande." if "merci" not in clean else "Avec plaisir. Avez-vous une autre question ?", "arguments": {}}
+        append_conversation_turn(user, message, result["reply"])
         return result
 
-    if _has(clean, "aide", "help", "comment", "exemple"):
-        result = get_help(user)
-        append_conversation_turn(user, text, result["reply"])
+    if not text:
+        result = {"success": False, "function": "empty_message", "reply": "Ecrivez votre recherche.", "arguments": {}}
+        append_conversation_turn(user, message, result["reply"])
         return result
+
+    if clean.strip(" ?.!") in {"aide", "help", "exemples", "exemple", "comment ca marche", "que peux tu faire"}:
+        result = get_help(user)
+        append_conversation_turn(user, message, result["reply"])
+        return result
+
+    context = get_conversation_context(user)
+    pending_question = context.pop("pending_medical_question", None)
+    if pending_question:
+        save_conversation_context(user, context)
+        # A short name answer completes the last clarification, not a new global search.
+        name = re.sub(r"^(?:de|du|pour|patient|patiente|le patient|la patiente)\s+", "", clean).strip(" .!?")
+        new_request = re.search(r"\b(aide|help|annuler|supprimer|creer|modifier|planning|rendez|rdv|resume|archive|archives|salles|bonjour|merci|non|stop|oui|diagnostic|traitement|consultations|dossier)\b", name)
+        if name and len(name.split()) <= 5 and not new_request:
+            completed = f"{pending_question.rstrip(' ?.!')} de {name}"
+            result = _medical_tool_response(user, completed, _normalize(completed))
+            if result:
+                append_conversation_turn(user, message, result["reply"])
+                return result
 
     result = _handle_pending_action_confirmation(user, text, clean)
     if result:
-        append_conversation_turn(user, text, result["reply"])
+        append_conversation_turn(user, message, result["reply"])
         return result
 
     result = _handle_appointment_action_request(user, text, clean)
     if result:
-        append_conversation_turn(user, text, result["reply"])
+        append_conversation_turn(user, message, result["reply"])
+        return result
+
+    result = _appointment_list_response(user, clean, requested_date)
+    if result:
+        append_conversation_turn(user, message, result["reply"])
+        return result
+
+    # Medical answers must come from Django data and must preserve the current
+    # patient context.  Running this before the optional LLM prevents a vague
+    # follow-up (for example, "toutes les consultations") from losing the
+    # patient selected in the preceding request.
+    result = _medical_tool_response(user, text, clean)
+    if result:
+        append_conversation_turn(user, message, result["reply"])
+        return result
+
+    result = _handle_rule_based_message(user, text, clean, query, requested_date)
+    # Explicit clinic commands use deterministic Django queries first.  This
+    # avoids needless LLM latency/cost and never lets a model choose data.
+    if result.get("function") != "clarification_needed":
+        append_conversation_turn(user, message, result["reply"])
         return result
 
     llm_result = get_llm_fallback(user, text)
     if llm_result:
-        append_conversation_turn(user, text, llm_result["reply"])
+        append_conversation_turn(user, message, llm_result["reply"])
         return llm_result
 
-    result = _handle_rule_based_message(user, text, clean, query, requested_date)
-    append_conversation_turn(user, text, result["reply"])
+    append_conversation_turn(user, message, result["reply"])
     return result

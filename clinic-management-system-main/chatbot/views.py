@@ -1,20 +1,32 @@
 import json
+import logging
 
 from django.conf import settings
 from django.core.cache import cache
 from django.http import JsonResponse
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_http_methods
 
 from accounts.models import ProfilUtilisateur
 from .models import ChatbotLog
 from .services import handle_chat_message
+from .context import conversation_session, get_conversation_context, clear_conversation
+
+
+def _safe_log(**values):
+    try:
+        # A failed audit write must not invalidate an already computed answer.
+        from django.db import transaction
+        with transaction.atomic():
+            ChatbotLog.objects.create(**values)
+    except Exception:
+        logging.getLogger(__name__).exception("Could not write chatbot audit log")
 
 
 def _json_body(request):
     try:
         return json.loads(request.body.decode("utf-8") or "{}")
-    except json.JSONDecodeError:
-        return {}
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None
 
 
 def _role_for_user(user):
@@ -59,7 +71,7 @@ def _rate_limited(user):
 
 
 def _log_attempt(user, role, message, function_name, reply, success=False, error=""):
-    ChatbotLog.objects.create(
+    _safe_log(
         user=user if getattr(user, "is_authenticated", False) else None,
         role=role,
         message=(message or "")[:1000],
@@ -71,10 +83,11 @@ def _log_attempt(user, role, message, function_name, reply, success=False, error
     )
 
 
-@require_POST
+@require_http_methods(["GET", "POST", "DELETE"])
 def chatbot_api(request):
     payload = _json_body(request)
-    message = (payload.get("message") or "").strip()
+    message = payload.get("message", "") if isinstance(payload, dict) else ""
+    message = message.strip() if isinstance(message, str) else ""
     user = request.user
     role = _role_for_user(user)
 
@@ -97,6 +110,15 @@ def chatbot_api(request):
             status=403,
         )
 
+    if request.method in ("GET", "DELETE"):
+        with conversation_session(request.session):
+            if request.method == "DELETE":
+                clear_conversation(user)
+            return JsonResponse({"messages": get_conversation_context(user).get("recent_messages", [])})
+
+    if not isinstance(payload, dict) or not isinstance(payload.get("message"), str) or not message or len(message) > 4000:
+        return JsonResponse({"success": False, "reply": "Envoyez un message texte entre 1 et 4000 caracteres.", "function": "invalid_message"}, status=400)
+
     if _rate_limited(user):
         _log_attempt(
             user,
@@ -117,8 +139,9 @@ def chatbot_api(request):
         )
 
     try:
-        result = handle_chat_message(user, message)
-        ChatbotLog.objects.create(
+        with conversation_session(request.session):
+            result = handle_chat_message(user, message)
+        _safe_log(
             user=user,
             role=role,
             message=message[:1000],
@@ -129,7 +152,7 @@ def chatbot_api(request):
         )
         return JsonResponse(result)
     except Exception as exc:
-        ChatbotLog.objects.create(
+        _safe_log(
             user=user,
             role=role,
             message=message[:1000],

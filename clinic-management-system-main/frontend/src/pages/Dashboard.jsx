@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  ArrowUpRight,
   CalendarDays,
   ClipboardList,
-  Plus,
+  RefreshCw,
   UsersRound,
 } from "lucide-react";
+import "../styles/dashboard.css";
 import { api } from "../api/client";
+import { loadDashboardData, dashboardAppointments } from "../utils/dashboard.js";
+import { useAppointmentNow } from "../hooks/useAppointmentTime";
 
 const emptyStats = {
   patients: "-",
@@ -13,16 +17,10 @@ const emptyStats = {
   consultations: "-",
 };
 
-const kpis = [
-  { label: "Planning", key: "rendezvous", description: "Rendez-vous à venir", icon: CalendarDays },
-  { label: "Patients", key: "patients", description: "Patients actifs", icon: UsersRound },
-  { label: "Consultations", key: "consultations", description: "Consultations enregistrées", icon: ClipboardList },
-];
-
 const quickActions = [
-  { label: "Nouveau patient", target: "Patients", icon: Plus },
-  { label: "Nouveau rendez-vous", target: "Rendez-vous", fallback: "Planning", icon: CalendarDays },
-  { label: "Nouvelle consultation", target: "Consultations", icon: ClipboardList },
+  { label: "Gerer les patients", target: "Patients", icon: UsersRound },
+  { label: "Gerer les rendez-vous", target: "Rendez-vous", fallback: "Planning", icon: CalendarDays },
+  { label: "Ouvrir les consultations", target: "Consultations", icon: ClipboardList },
 ];
 
 function formatTime(value) {
@@ -32,37 +30,33 @@ function formatTime(value) {
   return new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit" }).format(date);
 }
 
-function sameDay(left, right) {
-  return left.getFullYear() === right.getFullYear()
-    && left.getMonth() === right.getMonth()
-    && left.getDate() === right.getDate();
-}
-
 function Dashboard({ account, setActivePage }) {
   const [stats, setStats] = useState(emptyStats);
   const [rendezvousRows, setRendezvousRows] = useState([]);
   const [message, setMessage] = useState("");
 
-  const medecinId = account.role === "medecin" ? account.medecin_id : undefined;
+  const [loading, setLoading] = useState(false);
+  const now = useAppointmentNow();
+  const isReception = account.role === "reception";
+  const kpis = [
+    { label: "Planning", key: "rendezvous", description: "Rendez-vous actifs", icon: CalendarDays },
+    { label: "Patients", key: "patients", description: "Patients enregistres", icon: UsersRound },
+    isReception
+      ? { label: "En attente", key: "waiting", description: "Patients arrives", icon: ClipboardList }
+      : { label: "Consultations", key: "consultations", description: "Consultations enregistrees", icon: ClipboardList },
+  ];
 
   async function loadStats() {
+    setLoading(true);
     try {
-      const [patients, rendezvous, consultations] = await Promise.all([
-        api.patients.list(),
-        api.rendezvous.list(medecinId),
-        api.consultations.list(medecinId),
-      ]);
-
-      setStats({
-        ...emptyStats,
-        patients: patients.length,
-        rendezvous: rendezvous.length,
-        consultations: consultations.length,
-      });
+      const { stats: nextStats, rendezvous } = await loadDashboardData(api, account);
+      setStats(nextStats);
       setRendezvousRows(rendezvous);
       setMessage("");
     } catch (error) {
       setMessage(`Impossible de charger les statistiques: ${error.message}`);
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -75,24 +69,18 @@ function Dashboard({ account, setActivePage }) {
     loadStats();
   }, [account.id, account.role, account.medecin_id]);
 
-  const today = new Date();
-  const todayAppointments = useMemo(
-    () => rendezvousRows.filter((rdv) => rdv.date_heure && sameDay(new Date(rdv.date_heure), today)),
-    [rendezvousRows]
-  );
-  const upcomingAppointments = useMemo(
-    () => [...rendezvousRows]
-      .filter((rdv) => rdv.date_heure && new Date(rdv.date_heure).getTime() >= new Date().setHours(0, 0, 0, 0))
-      .sort((a, b) => new Date(a.date_heure) - new Date(b.date_heure))
-      .slice(0, 4),
-    [rendezvousRows]
-  );
+  const todayAppointments = useMemo(() => dashboardAppointments(rendezvousRows, now), [rendezvousRows, now]);
+  const upcomingAppointments = todayAppointments;
+  const availableActions = quickActions.filter((action) => account.menu.includes(action.target) || (action.fallback && account.menu.includes(action.fallback)));
 
   return (
-    <main className="page dashboard-page dashboard-minimal">
+    <main className="page dashboard-page dashboard-minimal dashboard-professional">
       <header className="dashboard-header">
-        <span>Tableau de bord médecin</span>
-        <h1>Dashboard</h1>
+        <div className="dashboard-heading"><span>Tableau de bord {isReception ? "receptionniste" : account.role === "medecin" ? "medecin" : "administrateur"}</span>
+        <h1>Vue d’ensemble</h1>
+        <p>Votre activite, en un regard.</p></div>
+        <div className="dashboard-header-tools"><time>{new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long" }).format(now)}</time>
+        <button type="button" className="secondary-button" onClick={loadStats} disabled={loading}><RefreshCw className={loading ? "spin" : undefined} size={17} /> {loading ? "Chargement..." : "Actualiser"}</button></div>
       </header>
 
       {message && <p className="message">{message}</p>}
@@ -102,9 +90,8 @@ function Dashboard({ account, setActivePage }) {
           const Icon = card.icon;
           return (
             <article className="card stat-card" key={card.label}>
-              <div className="stat-card-icon"><Icon size={18} /></div>
-              <span>{card.label}</span>
-              <strong>{stats[card.key]}</strong>
+              <div className="dashboard-stat-heading"><span>{card.label}</span><div className="stat-card-icon"><Icon size={20} /></div></div>
+              <strong>{loading ? "..." : stats[card.key] ?? "-"}</strong>
               <small>{card.description}</small>
             </article>
           );
@@ -116,10 +103,11 @@ function Dashboard({ account, setActivePage }) {
           <div className="panel-heading">
             <div>
               <h2>Planning du jour</h2>
-              <p>{todayAppointments.length} rendez-vous aujourd'hui</p>
+              <p>{todayAppointments.length} rendez-vous actifs aujourd'hui</p>
             </div>
           </div>
-          <div className="schedule-list">
+          <div className="schedule-list" aria-busy={loading}>
+            {loading && <p className="dashboard-loading" role="status">Chargement du planning...</p>}
             {upcomingAppointments.map((rdv) => (
               <button type="button" className="schedule-item" key={rdv.id} onClick={() => setActivePage(account.role === "medecin" ? "Planning" : "Rendez-vous")}>
                 <time>{formatTime(rdv.date_heure)}</time>
@@ -127,9 +115,10 @@ function Dashboard({ account, setActivePage }) {
                   <strong>{rdv.patient_nom || "Patient"}</strong>
                   <small>{rdv.motif || "Consultation"}</small>
                 </span>
+                <span className={`dashboard-status dashboard-status-${rdv.statut}`}>{rdv.statut_label || rdv.statut}</span>
               </button>
             ))}
-            {!upcomingAppointments.length && <p className="empty-state">Aucun rendez-vous à afficher.</p>}
+            {!loading && !message && !upcomingAppointments.length && <p className="empty-state">Aucun rendez-vous actif aujourd'hui.</p>}
           </div>
         </article>
 
@@ -140,12 +129,12 @@ function Dashboard({ account, setActivePage }) {
             </div>
           </div>
           <div className="action-list">
-            {quickActions.map((action) => {
+            {availableActions.map((action) => {
               const Icon = action.icon;
               return (
                 <button type="button" key={action.label} onClick={() => runAction(action)}>
                   <Icon size={18} />
-                  <strong>{action.label}</strong>
+                  <strong>{action.label}</strong><ArrowUpRight className="dashboard-action-arrow" size={17} />
                 </button>
               );
             })}

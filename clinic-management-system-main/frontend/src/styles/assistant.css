@@ -1,0 +1,13 @@
+.assistant-page .assistant-panel { border:1px solid rgba(200,162,74,.18); border-radius:20px; overflow:hidden; padding:24px; }
+.assistant-page .assistant-toolbar { display:flex; flex-wrap:wrap; gap:8px; padding-bottom:18px; border-bottom:1px solid rgba(255,255,255,.08); }
+.assistant-page .assistant-toolbar button { border-radius:20px; font-size:12px; padding:8px 13px; }
+.assistant-page .assistant-conversation { min-height:320px; max-height:55vh; padding:24px 4px; display:flex; flex-direction:column; gap:18px; }
+.assistant-page .assistant-bubble { max-width:88%; padding:16px 20px; border-radius:16px; line-height:1.7; font-size:14px; overflow-wrap:anywhere; }
+.assistant-page .assistant-bubble span { white-space:pre-wrap; }
+.assistant-page .assistant-bubble svg { flex-shrink:0; margin-top:4px; }
+.assistant-page .assistant-bubble-error { border:1px solid rgba(220,155,95,.4); }
+.assistant-page .assistant-form { padding-top:18px; border-top:1px solid rgba(255,255,255,.08); }
+.assistant-page .assistant-form .message { grid-column:1 / -1; margin:0; }
+.assistant-page .assistant-form textarea { border-radius:12px; resize:vertical; max-height:220px; }
+.assistant-page button:focus-visible { outline:2px solid var(--gold-primary); outline-offset:3px; }
+@media(max-width:640px) { .assistant-page .assistant-panel { padding:14px; } .assistant-page .assistant-bubble { max-width:100%; padding:12px; } .assistant-page .page-header { gap:14px; flex-wrap:wrap; } }
